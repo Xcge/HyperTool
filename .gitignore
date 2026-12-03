@@ -24,3 +24,5 @@ signing.properties
 /.reasonix/
 /.vscode/
 /baseline/
+# 上游 CI 配置（引用 secrets，本地开发不需要）
+/.github/workflows/
