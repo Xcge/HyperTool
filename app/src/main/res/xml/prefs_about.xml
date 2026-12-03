@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  ~ This file is part of HyperCeiler.
+  ~
+  ~ HyperCeiler is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as
+  ~ published by the Free Software Foundation, either version 3 of the
+  ~ License.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  ~
+  ~ Copyright (C) 2023-2026 HyperCeiler Contributions
+  -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <SwitchPreference
+        android:key="prefs_key_various_enable_super_function"
+        android:layout="@layout/activity_about"
+        android:summary="@string/xposed_description"
+        app:isPreferenceVisible="false" />
+
+    <!--<PreferenceCategory>
+
+        <Preference
+            android:enabled="false"
+            android:key="prefs_key_about_device_name"
+            android:layout="@layout/preference_big_title"
+            android:title="HyperTool Device" />
+
+        <Preference
+            android:enabled="false"
+            android:key="prefs_key_about_device_info_device"
+            android:layout="@layout/preference_second_title"
+            android:summary="@string/about_device_info_device"
+            android:title="HyperTool" />
+
+        <Preference
+            android:enabled="false"
+            android:key="prefs_key_about_device_info_android"
+            android:layout="@layout/preference_second_title"
+            android:summary="@string/about_device_info_android"
+            android:title="15" />
+
+        <Preference
+            android:enabled="false"
+            android:key="prefs_key_about_device_info_os"
+            android:layout="@layout/preference_second_title"
+            android:summary="@string/about_device_info_os"
+            android:title="OS2.0.1.0.UNBCNXM" />
+
+        <Preference
+            android:enabled="false"
+            android:key="prefs_key_about_device_info_padding"
+            android:layout="@layout/preference_padding"
+            android:title="68D8CAA79216300F9DEE19A24CB6301ABF1687DF" />
+
+    </PreferenceCategory>-->
+
+    <!-- HyperTool: 已移除原作者版权栏，改用关于页内的开源致谢卡片 -->
+
+</PreferenceScreen>

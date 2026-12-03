@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  ~ This file is part of HyperCeiler.
+  ~
+  ~ HyperCeiler is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as
+  ~ published by the Free Software Foundation, either version 3 of the
+  ~ License.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  ~
+  ~ Copyright (C) 2023-2026 HyperCeiler Contributions
+  -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:myLocation="@string/system_framework_other_title"
+    app:quick_restart="system">
+    <PreferenceCategory android:title="@string/system_framework_screen_title">
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_quick_screenshot"
+            android:summary="@string/system_framework_quick_screenshot_desc"
+            android:title="@string/system_framework_quick_screenshot" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_disable_72h_verify"
+            android:title="@string/system_framework_disable_72h_verify" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:summary="@string/system_ui_display_use_aosp_screenshot_desc"
+            android:title="@string/system_ui_display_use_aosp_screenshot"
+            android:key="prefs_key_system_ui_display_use_aosp_screenshot_enable" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/system_framework_core_title">
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_other_disable_gesture_monitor"
+            android:summary="@string/system_framework_other_disable_gesture_monitor_desc"
+            android:title="@string/system_framework_other_disable_gesture_monitor" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_other_disable_thermal"
+            android:summary="@string/system_framework_other_disable_thermal_desc"
+            android:title="@string/system_framework_other_disable_thermal" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_disable_verify_can_ve_disabled"
+            android:title="@string/system_framework_disable_verify_can_ve_disabled" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_posted_clipboard"
+            android:title="@string/system_framework_posted_clipboard" />
+
+        <EditTextPreference
+            android:defaultValue="com.fooview.android.fooview"
+            android:key="prefs_key_system_framework_clipboard_whitelist_list"
+            android:summary="@string/system_framework_clipboard_whitelist_list_desc"
+            android:title="@string/system_framework_clipboard_whitelist_list"
+            app:isPreferenceVisible="false" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_bypass_unknown_sources_restrictions"
+            android:title="@string/system_framework_bypass_unknown_sources_restrictions" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/system_framework_shortcut_title">
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_clean_share_menu"
+            android:title="@string/system_framework_clean_share_menu" />
+
+        <Preference
+            android:dependency="prefs_key_system_framework_clean_share_menu"
+            android:key="prefs_key_system_framework_clean_share_apps"
+            android:summary="@string/system_framework_clean_share_apps_desc"
+            android:title="@string/system_framework_clean_share_apps" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_clean_open_menu"
+            android:title="@string/system_framework_clean_open_menu" />
+
+        <Preference
+            android:dependency="prefs_key_system_framework_clean_open_menu"
+            android:key="prefs_key_system_framework_clean_open_apps"
+            android:summary="@string/system_framework_clean_open_apps_desc"
+            android:title="@string/system_framework_clean_open_apps" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_system_framework_clean_process_text_menu"
+            android:title="@string/system_framework_clean_process_text_menu" />
+
+        <Preference
+            android:dependency="prefs_key_system_framework_clean_process_text_menu"
+            android:key="prefs_key_system_framework_clean_process_text_apps"
+            android:summary="@string/system_framework_clean_process_text_apps_desc"
+            android:title="@string/system_framework_clean_process_text_apps" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/system_framework_other_title"
+        app:isPreferenceVisible="false">
+
+    </PreferenceCategory>
+</PreferenceScreen>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<preference-headers xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    
+
+<header
+        android:icon="@drawable/ic_default"
+        android:id="@+id/system_framework"
+        android:title="@string/system_framework"
+        android:summary="system"
+        android:fragment="com.sevtinge.hyperceiler.hooker.SystemFrameworkFragment" />
+
+<header
+        android:fragment="com.sevtinge.hyperceiler.hooker.UpdaterFragment"
+        android:icon="@drawable/ic_default"
+        android:id="@+id/updater"
+        android:summary="com.android.updater"
+        android:title="@string/updater" />
+
+<header
+        android:icon="@drawable/ic_default"
+        android:id="@+id/package_installer"
+        android:summary="com.miui.packageinstaller"
+        android:title="@string/package_installer"
+        app:inflatedXml="@xml/package_installer"/>
+
+<header
+        android:icon="@drawable/ic_default"
+        android:id="@+id/powerkeeper"
+        android:summary="com.miui.powerkeeper"
+        android:title="@string/powerkeeper"
+        app:inflatedXml="@xml/powerkeeper"/>
+
+<header
+        android:fragment="com.sevtinge.hyperceiler.hooker.SecurityCenterFragment"
+        android:icon="@drawable/ic_default"
+        android:id="@+id/security_center"
+        android:summary="com.miui.securitycenter"
+        android:title="@string/security_center_hyperos" />
+
+<header
+        android:icon="@drawable/ic_default"
+        android:id="@+id/joyose"
+        android:summary="com.xiaomi.joyose"
+        android:title="@string/joyose"
+        app:inflatedXml="@xml/joyose"/>
+</preference-headers>

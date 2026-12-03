@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HyperTool: 权限弹窗磨砂卡片。必须走 inflate+AttributeSet 才能开启 HyperCardView 的 blur 机制。 -->
+<fan.cardview.HyperCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:blurSelfBackground="true"
+    app:blurRadius="40dp"
+    app:cardCornerRadius="26dp" />

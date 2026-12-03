@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="accessibilityActionPageLeft" type="id" />
+    <item name="accessibilityActionPageRight" type="id" />
+    <item name="accessibilityActionPageUp" type="id" />
+    <item name="accessibilityActionPageDown" type="id" />
+    <!-- HyperTool: header 裁剪后仍需此 id 供 HeaderAdapter/HomePageFragment 引用 -->
+    <item name="various" type="id" />
+</resources>
