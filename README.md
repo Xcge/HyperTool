@@ -15,7 +15,7 @@
 
 | 项 | 说明 |
 |---|---|
-| 系统 | 小米 HyperOS / 澎湃 OS 4（Android 16，SDK 37）国内版 |
+| 系统 | 小米 HyperOS / 澎湃 OS 4（Android 17，SDK 37）国内版 |
 | Root | KernelSU / SukiSU 等，配合 LSPosed 使用 |
 | 模块包名 | `com.xc.hypertool` |
 | 网络权限 | 无 `INTERNET` / `ACCESS_NETWORK_STATE`，模块本身不联网 |
