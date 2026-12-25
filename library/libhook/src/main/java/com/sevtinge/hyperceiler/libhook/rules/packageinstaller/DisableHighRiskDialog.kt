@@ -1,77 +1,155 @@
 /*
  * HyperTool: 去掉小米安装器「风险提示：当前网络环境不佳，无法进行联网检测…」高风险拦截对话框
  *
- * 【与 DisableNetworkRiskTip 的区别】
- * - DisableNetworkRiskTip 去掉的是安装页里的 FullSafeInstallHintViewObject 提示「卡片」（s2.b.u/t）。
- * - 本 hook 去掉的是点「继续安装」后弹出的独立「确认对话框」（带 继续/取消安装 按钮）。
- *   文案 = high_risk_dialog_network_error_msg (K2/k.q2)，标题 = high_risk_dialog_hint_title (K2/k.p2)。
- *
- * 反编译 com.miui.packageinstaller 5.5.5.0（dexdump 逐方法核验）：
- * - t2.r.a2(Lq2/l;)V = 准备页主按钮装配：
- *     if (!h2.b.m() && !u.b(Virus, ApkInfo)) { 给 getSecondButton() 绑定 new t2.q }
- *     else { f2() 走正常安装 }  → 说明 t2.q/b2 只在「风险/断网」场景才绑定，正常安装不触发。
- * - t2.q.onClick(View) → t2.r.q1 → t2.r.b2(Lt2/r;View)V（静态，2 参）：
- *     内部 new r2.C(dialog).e(继续 t2.e, 取消 t2.f) 弹框。
- * - 弹框是 DisableCloudFetch 返回原生 NoNetworkError 后，安装器走「无网络→无法联网检测」
- *   兜底逻辑的结果（禁网的副作用）。
- *
- * 【为什么不能只 setVisible 菜单】
- * 弹框「继续」按钮 t2.e → p1 → c2 仅做 MenuItem(B).setVisible(true)，
- * 再由用户点右上角「单次安装授权」(id=K2/f.Y3) → onOptionsItemSelected → t0().J1() 真正安装。
- * 但本模块 DisableInstallerUiNoise 已 menu.clear() 掉了整个菜单（含授权项），
- * 所以只 setVisible 无效 —— 会造成「点继续安装无反应」。
- *
- * 【最终策略】hook b2：before 里直接拿宿主 Activity 并调用 J1()（其首句 Z1() 才是真正安装），
- *   然后 param.result = null 终止原方法 → 不弹框、不依赖菜单，一次点击直接完成安装。
- *   - t2.r.t0()（继承 q2/c）返回 NewInstallerPrepareActivity
- *   - NewInstallerPrepareActivity.J1() → Z1() 启动安装（等同用户点「单次安装授权」）
- *   正常安装路径（f2）不经过 b2，不受影响。
+ * 使用 DexKit 动态定位，彻底告别单版本硬编码混淆名（t2.r / b2 / t0 / J1）：
+ * 1. 先按枚举常量字符串 "OFFLINE_UNREGISTERED" 找到对话类型枚举类（避免枚举字段名被 R8 混淆）；
+ * 2. 在含 CancelInstallViewObject 字段的准备页 Fragment 中定位 static (Fragment, View) -> void，
+ *    引用 "install_btn"/"button" 且读取该枚举类字段的方法；
+ * 3. 单次安装授权入口：NewInstallerPrepareActivity 无参 void 方法，引用 "single_authorize_btn"/"verify_method"；
+ * 4. 宿主 Activity 通过标准 Fragment.getActivity()（或返回 NewInstallerPrepareActivity 的无参方法）安全获取。
  */
 package com.sevtinge.hyperceiler.libhook.rules.packageinstaller
 
+import android.view.View
 import com.sevtinge.hyperceiler.common.log.XposedLog
 import com.sevtinge.hyperceiler.libhook.base.BaseHook
-import io.github.lingqiqi5211.ezhooktool.core.findAllMethods
-import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHooks
+import io.github.lingqiqi5211.ezhooktool.xposed.dsl.createHook
+import org.luckypray.dexkit.query.enums.UsingType
+import org.luckypray.dexkit.query.matchers.FieldMatcher
+import org.luckypray.dexkit.query.matchers.base.AccessFlagsMatcher
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 object DisableHighRiskDialog : BaseHook() {
-    override fun init() {
-        try {
-            findClass("t2.r").findAllMethods {
-                name("b2")
-                paramCount(2)
-            }.createHooks {
-                before { param ->
-                    try {
-                        val fragment = param.args.getOrNull(0) ?: return@before
-                        val fClazz = fragment.javaClass
-                        // t0(): 继承 q2/c，返回 NewInstallerPrepareActivity
-                        val t0 = findMethodRecursive(fClazz, "t0") ?: return@before
-                        t0.isAccessible = true
-                        val activity = t0.invoke(fragment) ?: return@before
-                        // J1(): 单次安装授权的真实入口（首句 Z1() 启动安装）
-                        val j1 = activity.javaClass.getDeclaredMethod("J1")
-                        j1.isAccessible = true
-                        j1.invoke(activity)
-                        // 终止原方法：不构造/不弹出 r2.C 确认框
-                        param.result = null
-                    } catch (t: Throwable) {
-                        // 失败时不拦截，让原方法照常弹框，保证安装流程不被卡死
-                        XposedLog.e("DisableHighRiskDialog", "direct install failed, fallback to dialog", t)
+
+    private const val PREPARE_ACTIVITY_CLASS = "com.miui.packageInstaller.NewInstallerPrepareActivity"
+    private const val CANCEL_CARD_CLASS =
+        "com.miui.packageInstaller.ui.listcomponets.CancelInstallViewObject"
+
+    override fun useDexKit() = true
+
+    private var dialogTriggerMethods: List<Method> = emptyList()
+    private var directInstallMethod: Method? = null
+
+    override fun initDexKit(): Boolean {
+        dialogTriggerMethods = optionalMemberList("HyperTool_HighRiskDialog_Trigger_v3") { bridge ->
+            val offlineEnumClass = bridge.findClass {
+                matcher {
+                    usingStrings("OFFLINE_UNREGISTERED")
+                }
+            }.singleOrNull()?.name
+
+            bridge.findMethod {
+                matcher {
+                    declaredClass {
+                        fields {
+                            addForType(CANCEL_CARD_CLASS)
+                        }
+                    }
+                    modifiers(AccessFlagsMatcher.create(Modifier.STATIC))
+                    paramCount(2)
+                    paramTypes(null, View::class.java)
+                    returnType(Void::class.javaPrimitiveType as Class<*>)
+                    usingStrings("install_btn", "button")
+                    if (!offlineEnumClass.isNullOrEmpty()) {
+                        addUsingField(
+                            FieldMatcher.create().apply { type = offlineEnumClass },
+                            UsingType.Read
+                        )
                     }
                 }
+            }.apply {
+                removeIf { it.name == "<init>" || it.name == "<clinit>" }
             }
+        }
+
+        directInstallMethod = optionalMember("HyperTool_HighRiskDialog_DirectInstall_v2") { bridge ->
+            bridge.findMethod {
+                matcher {
+                    declaredClass = PREPARE_ACTIVITY_CLASS
+                    paramCount = 0
+                    returnType = "void"
+                    usingStrings("single_authorize_btn", "verify_method")
+                }
+            }.singleOrNull()
+        }
+        return true
+    }
+
+    override fun init() {
+        val installMethod = directInstallMethod
+        if (dialogTriggerMethods.isEmpty() || installMethod == null) {
+            XposedLog.w(
+                "DisableHighRiskDialog",
+                "DexKit unresolved: triggers=${dialogTriggerMethods.size}, installMethod=${installMethod != null}"
+            )
+            return
+        }
+
+        val prepareActivityClass = try {
+            findClass(PREPARE_ACTIVITY_CLASS)
         } catch (t: Throwable) {
-            XposedLog.e("DisableHighRiskDialog", "hook b2 failed", t)
+            XposedLog.e("DisableHighRiskDialog", "prepare activity class missing", t)
+            return
+        }
+
+        installMethod.isAccessible = true
+
+        dialogTriggerMethods.forEach { trigger ->
+            try {
+                trigger.createHook {
+                    before { param ->
+                        try {
+                            val fragment = param.args.getOrNull(0) ?: return@before
+                            val activity = resolvePrepareActivity(fragment, prepareActivityClass) ?: return@before
+                            installMethod.invoke(activity)
+                            // 终止原方法：不弹出高风险确认框，直接触发单次安装
+                            param.result = null
+                        } catch (t: Throwable) {
+                            // 失败时不拦截，让原方法照常弹框，保证安装流程不被卡死
+                            XposedLog.e("DisableHighRiskDialog", "direct install failed, fallback to dialog", t)
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                XposedLog.e("DisableHighRiskDialog", "hook trigger failed: ${trigger.name}", t)
+            }
         }
     }
 
-    private fun findMethodRecursive(clazz: Class<*>, name: String): java.lang.reflect.Method? {
+    private fun resolvePrepareActivity(fragment: Any, prepareActivityClass: Class<*>): Any? {
+        // 1. 优先通过标准 androidx.fragment.app.Fragment.getActivity() 获取宿主 Activity
+        val getActivityMethod = findNoArgMethodRecursive(fragment.javaClass, "getActivity")
+        if (getActivityMethod != null) {
+            getActivityMethod.isAccessible = true
+            val act = getActivityMethod.invoke(fragment)
+            if (act != null && prepareActivityClass.isInstance(act)) {
+                return act
+            }
+        }
+        // 2. 兜底：查找继承链上返回 NewInstallerPrepareActivity 的无参方法
+        var c: Class<*>? = fragment.javaClass
+        while (c != null && c != Any::class.java) {
+            for (m in c.declaredMethods) {
+                if (m.parameterCount == 0 && prepareActivityClass.isAssignableFrom(m.returnType)) {
+                    m.isAccessible = true
+                    val act = m.invoke(fragment)
+                    if (act != null && prepareActivityClass.isInstance(act)) {
+                        return act
+                    }
+                }
+            }
+            c = c.superclass
+        }
+        return null
+    }
+
+    private fun findNoArgMethodRecursive(clazz: Class<*>, name: String): Method? {
         var c: Class<*>? = clazz
         while (c != null) {
             try {
                 return c.getDeclaredMethod(name)
-            } catch (e: NoSuchMethodException) {
+            } catch (_: NoSuchMethodException) {
                 c = c.superclass
             }
         }

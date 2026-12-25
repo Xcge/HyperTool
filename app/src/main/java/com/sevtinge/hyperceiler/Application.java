@@ -58,15 +58,17 @@ public class Application extends fan.app.Application
     @Override
     public void onCreate() {
         super.onCreate();
-        // HyperTool: 主页权限弹窗已移除，不再有 setProvisioned(true) 触发点，
-        // 必须在此主动打开 Hook 总闸，否则 allow_hook 一直为 false、所有 Hook 都不加载。
-        if (!OobeUtils.isProvisioned(this)) {
+        // HyperTool: 仅在首次安装/未显式设置过开关时默认开启 Hook 总闸，
+        // 若用户在设置页手动关闭（hasExplicitProvisionState == true 且为 false），不得覆盖。
+        if (!OobeUtils.hasExplicitProvisionState(this)) {
             OobeUtils.setProvisioned(this, true);
         }
         OobeUtils.syncHookAvailability(this);
         // 应用启动阶段，预热非 UI 任务（如 Shell、语言包、权限检查）
         AppInitializer.initOnAppCreate(this);
         syncHookAvailabilityIfUnlocked();
+        // 同步到 PrefsBridge，确保远端 LSPosed 偏好与本地总闸一致
+        PrefsBridge.putByApp("allow_hook", OobeUtils.isProvisioned(this));
         FrameworkStatusManager.init();
 
         // A preferences Provider query can cold-start the app without opening its UI.

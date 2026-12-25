@@ -365,8 +365,22 @@ public class SharedPrefsProvider extends ContentProvider {
             }
             return afd;
         } else if (uriMatcher.match(uri) == 6) {
+            if (parts == null || parts.size() < 2) return null;
+            String id = parts.get(1);
+            if (id == null || id.isEmpty() || id.contains("/") || id.contains("\\") || id.contains("..")) {
+                return null;
+            }
             Context context = AppsTool.getProtectedContext(getContext());
-            File file = new File(context.getFilesDir() + "/shortcuts/" + parts.get(1) + "_shortcut.png");
+            File shortcutsDir = new File(context.getFilesDir(), "shortcuts");
+            File file = new File(shortcutsDir, id + "_shortcut.png");
+            try {
+                String basePath = shortcutsDir.getCanonicalPath() + File.separator;
+                if (!file.getCanonicalPath().startsWith(basePath)) {
+                    return null;
+                }
+            } catch (java.io.IOException e) {
+                return null;
+            }
             if (!file.exists()) return null;
             return new AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
         }

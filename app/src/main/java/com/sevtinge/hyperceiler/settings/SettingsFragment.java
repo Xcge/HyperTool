@@ -59,6 +59,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import fan.appcompat.app.AlertDialog;
 import fan.internal.utils.ViewUtils;
@@ -89,6 +90,7 @@ public class SettingsFragment extends BasePreferenceFragment
     private static final int ACTION_RESTORE = 1;
     private static final int REQUEST_GET_INSTALLED_APPS = 1204;
     private Uri mPendingRestoreUri;
+    private final AtomicBoolean mCheckingRoot = new AtomicBoolean(false);
 
     private final ActivityResultLauncher<Intent> mBackupLauncher = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(),
@@ -134,12 +136,11 @@ public class SettingsFragment extends BasePreferenceFragment
         mHotReloadPreference = findPreference("prefs_key_settings_hot_reload");
         updateHotReloadPreferenceVisibility();
 
-        // HyperTool: 权限设置（从关于页迁移而来），点击授权 + 实时状态
+        // HyperTool: 权限设置（从关于页迁移而来），点击授权 + 实时状态（由 onResume 统一触发，避免重复 fork su）
         mPermRoot = findPreference("prefs_key_perm_root");
         mPermApps = findPreference("prefs_key_perm_apps");
-        refreshPermissionPreferences();
 
-        // HyperTool: Hook 总开关，直接控制 allow_hook，打开后所有功能规则才生效
+        // HyperTool: Hook 总开关，直接控制 allow_hook 并同步至 LSPosed 远端偏好
         SwitchPreference enableHook = findPreference("prefs_key_enable_hook");
         if (enableHook != null) {
             enableHook.setPersistent(false);
@@ -147,6 +148,7 @@ public class SettingsFragment extends BasePreferenceFragment
             enableHook.setOnPreferenceChangeListener((preference, newValue) -> {
                 boolean on = Boolean.TRUE.equals(newValue);
                 fan.provision.OobeUtils.setProvisioned(requireContext(), on);
+                PrefsBridge.putByApp("allow_hook", on);
                 Toast.makeText(requireContext(),
                     on ? "Hook 已启用，重启目标应用后生效" : "Hook 已关闭，重启目标应用后生效",
                     Toast.LENGTH_SHORT).show();
@@ -297,19 +299,36 @@ public class SettingsFragment extends BasePreferenceFragment
     @Override
     public boolean onPreferenceClick(@NonNull Preference preference) {
         switch (preference.getKey()) {
-            case "prefs_key_perm_root" -> new Thread(() -> {
-                final boolean ok = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
-                if (getActivity() != null) {
-                    getActivity().runOnUiThread(() -> {
-                        if (!ok) {
-                            Toast.makeText(getContext(),
-                                "尚未获取 Root，请先在 KernelSU 中授权 HyperTool，再点此项刷新",
-                                Toast.LENGTH_LONG).show();
-                        }
-                        refreshPermissionPreferences();
-                    });
+            case "prefs_key_perm_root" -> {
+                if (!mCheckingRoot.compareAndSet(false, true)) {
+                    break;
                 }
-            }).start();
+                if (mPermRoot != null) {
+                    mPermRoot.setSummary("○ 检测中…");
+                }
+                new Thread(() -> {
+                    final boolean ok;
+                    try {
+                        ok = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
+                    } finally {
+                        mCheckingRoot.set(false);
+                    }
+                    Activity act = getActivity();
+                    if (act != null && isAdded()) {
+                        act.runOnUiThread(() -> {
+                            if (!isAdded()) return;
+                            if (!ok) {
+                                Toast.makeText(requireContext(),
+                                    "尚未获取 Root，请先在 KernelSU 中授权 HyperTool，再点此项刷新",
+                                    Toast.LENGTH_LONG).show();
+                            }
+                            if (mPermRoot != null) {
+                                mPermRoot.setSummary(ok ? "✓ 已获取" : "○ 点击获取");
+                            }
+                        });
+                    }
+                }, "HyperTool-RootCheck").start();
+            }
             case "prefs_key_perm_apps" -> {
                 if (!PermissionUtils.canReadInstalledApps(requireContext())) {
                     requestPermissions(new String[]{PermissionUtils.PERMISSION_GET_INSTALLED_APPS}, 9004);
@@ -342,24 +361,31 @@ public class SettingsFragment extends BasePreferenceFragment
         }
     }
 
-    // HyperTool: 权限设置状态刷新（Root 异步检测，应用列表即时）
+    // HyperTool: 权限设置状态刷新（Root 异步检测带去重防抖，应用列表即时）
     private void refreshPermissionPreferences() {
+        if (!isAdded()) return;
         boolean appsOk = PermissionUtils.canReadInstalledApps(requireContext());
         if (mPermApps != null) {
             mPermApps.setSummary((appsOk ? "✓ 已获取" : "○ 点击获取"));
         }
-        if (mPermRoot != null) {
+        if (mPermRoot != null && mCheckingRoot.compareAndSet(false, true)) {
             mPermRoot.setSummary("○ 检测中…");
             new Thread(() -> {
-                final boolean rootOk = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
-                if (getActivity() != null) {
-                    getActivity().runOnUiThread(() -> {
-                        if (mPermRoot != null) {
+                final boolean rootOk;
+                try {
+                    rootOk = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
+                } finally {
+                    mCheckingRoot.set(false);
+                }
+                Activity act = getActivity();
+                if (act != null && isAdded()) {
+                    act.runOnUiThread(() -> {
+                        if (isAdded() && mPermRoot != null) {
                             mPermRoot.setSummary(rootOk ? "✓ 已获取" : "○ 点击获取");
                         }
                     });
                 }
-            }).start();
+            }, "HyperTool-RootCheck").start();
         }
     }
 

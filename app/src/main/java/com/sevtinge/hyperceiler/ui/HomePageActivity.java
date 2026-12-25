@@ -111,14 +111,27 @@ public class HomePageActivity extends AppCompatActivity
         });
     }
 
-    // HyperTool: Root 检测供关于页权限入口复用
+    // HyperTool: Root 检测供设置页权限入口复用（丢弃输出流 + 3秒超时，避免阻塞挂起）
     public static boolean checkRootPermission() {
+        Process p = null;
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "id"});
-            int code = p.waitFor();
-            p.destroy();
-            return code == 0;
-        } catch (Exception e) { return false; }
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", "id");
+            java.io.File devNull = new java.io.File("/dev/null");
+            pb.redirectOutput(devNull);
+            pb.redirectError(devNull);
+            p = pb.start();
+            if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return false;
+            }
+            return p.exitValue() == 0;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (p != null) {
+                p.destroy();
+            }
+        }
     }
 
 

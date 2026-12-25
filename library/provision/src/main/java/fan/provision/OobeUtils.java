@@ -61,6 +61,10 @@ public class OobeUtils {
         return context.getSharedPreferences(PREF_OOBE_STATE, Context.MODE_PRIVATE).getBoolean(KEY_IS_PROVISIONED, false);
     }
 
+    public static boolean hasExplicitProvisionState(Context context) {
+        return context.getSharedPreferences(PREF_OOBE_STATE, Context.MODE_PRIVATE).contains(KEY_IS_PROVISIONED);
+    }
+
     public static boolean isDebugOobeMode(Context context) {
         if (!(context instanceof Activity activity)) {
             return false;
