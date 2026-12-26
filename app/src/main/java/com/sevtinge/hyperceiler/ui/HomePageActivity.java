@@ -235,6 +235,14 @@ public class HomePageActivity extends AppCompatActivity
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            com.sevtinge.hyperceiler.tile.AdbDebugHelper.notifyStateChanged();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         PageDecorator.onResume();

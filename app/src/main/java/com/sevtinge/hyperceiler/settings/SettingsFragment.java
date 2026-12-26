@@ -89,6 +89,7 @@ public class SettingsFragment extends BasePreferenceFragment
     SwitchPreference mAdbLinkUsb;
     private final ScopeManager.ServiceStateListener mServiceStateListener =
         service -> updateHotReloadPreferenceVisibility();
+    private final Runnable mAdbStateListener = this::refreshAdbTilePreferences;
 
     // 记录当前操作类型：0-备份，1-恢复
     private final int currentAction = -1;
@@ -327,10 +328,13 @@ public class SettingsFragment extends BasePreferenceFragment
     public void onStart() {
         super.onStart();
         ScopeManager.addServiceStateListener(mServiceStateListener, true);
+        AdbDebugHelper.addStateListener(mAdbStateListener);
+        refreshAdbTilePreferences();
     }
 
     @Override
     public void onStop() {
+        AdbDebugHelper.removeStateListener(mAdbStateListener);
         ScopeManager.removeServiceStateListener(mServiceStateListener);
         super.onStop();
     }

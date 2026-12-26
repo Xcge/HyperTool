@@ -79,7 +79,7 @@
         android:name=".Application"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:description="@string/xposed_description"
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"

@@ -14,6 +14,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -36,6 +37,39 @@ object AdbDebugHelper {
         Thread(r, "HyperTool-AdbTile").apply { isDaemon = true }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val stateListeners = CopyOnWriteArrayList<Runnable>()
+
+    @JvmStatic
+    fun addStateListener(listener: Runnable) {
+        stateListeners.addIfAbsent(listener)
+    }
+
+    @JvmStatic
+    fun removeStateListener(listener: Runnable) {
+        stateListeners.remove(listener)
+    }
+
+    @JvmStatic
+    fun notifyStateChanged() {
+        val dispatch = Runnable {
+            for (listener in stateListeners) {
+                try {
+                    listener.run()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dispatch.run()
+        } else {
+            mainHandler.post(dispatch)
+        }
+    }
+
+    private fun notifyStateChangedWithSettle() {
+        notifyStateChanged()
+        mainHandler.postDelayed({ notifyStateChanged() }, 450L)
+    }
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -235,7 +269,10 @@ object AdbDebugHelper {
             }
             val ok = runRootCommand(cmd)
             requestTilesUpdate(appCtx)
-            mainHandler.post { onDone(ok) }
+            mainHandler.post {
+                onDone(ok)
+                notifyStateChangedWithSettle()
+            }
         }
     }
 
@@ -250,7 +287,10 @@ object AdbDebugHelper {
             }
             val ok = runRootCommand(cmd)
             requestTilesUpdate(appCtx)
-            mainHandler.post { onDone(ok) }
+            mainHandler.post {
+                onDone(ok)
+                notifyStateChangedWithSettle()
+            }
         }
     }
 
@@ -265,7 +305,10 @@ object AdbDebugHelper {
         executor.execute {
             val ok = runRootCommand("setprop service.adb.tcp.port $port && stop adbd && start adbd")
             requestTilesUpdate(appCtx)
-            mainHandler.post { onDone(ok) }
+            mainHandler.post {
+                onDone(ok)
+                notifyStateChangedWithSettle()
+            }
         }
     }
 
