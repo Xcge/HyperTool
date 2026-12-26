@@ -11,17 +11,11 @@ import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.get
 import static com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.System.isVersionListed;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.text.TextUtils;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.os.CountDownTimer;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -58,6 +52,7 @@ import com.sevtinge.hyperceiler.utils.XposedActivateHelper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import fan.appcompat.app.AlertDialog;
 import fan.appcompat.app.AppCompatActivity;
@@ -72,12 +67,18 @@ public class HomePageActivity extends AppCompatActivity
     PreferenceFragment.OnPreferenceStartFragmentCallback {
 
     private static final String STATE_CURRENT_PAGE = "home_current_page";
+    private static final int REQUEST_STARTUP_APPS_PERM = 9005;
 
     public ViewPager mViewPager;
     public HomeContentAdapter mContentAdapter;
 
     public SwitchManager mSwitchManager;
     private boolean mIsUnsupportedVersionExiting;
+
+    private final AtomicBoolean mCheckingStartupPerms = new AtomicBoolean(false);
+    private boolean mStartupPermsVerified = false;
+    private boolean mRequestedAppsPermOnce = false;
+    private AlertDialog mPermissionGateDialog;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -89,7 +90,8 @@ public class HomePageActivity extends AppCompatActivity
         super.onCreate(savedInstanceState);
         if (PersistConfig.isAprilFoolsThemeView) setTheme(R.style.HomePageAprilFoolsTheme);
         initHome(savedInstanceState);
-        // HyperTool: 权限获取不再在主页弹出，改为关于页参数区手动点击获取
+        // HyperTool: 启动时检测必要权限（Root 与读取应用列表），未获取齐前弹窗引导且阻止进入
+        checkStartupPermissionsAsync(false);
     }
 
     private void initHome(@Nullable Bundle savedInstanceState) {
@@ -99,6 +101,7 @@ public class HomePageActivity extends AppCompatActivity
         setContentView(R.layout.activity_home);
         setupNavigation();
         restoreCurrentPage(savedInstanceState);
+        handleTilePreferencesIntent(getIntent());
 
         ProvisionManager.setProvider(context -> {
             NoticeProcessor.NoticeResult result = NoticeProcessor.process(context);
@@ -191,9 +194,23 @@ public class HomePageActivity extends AppCompatActivity
         }
     }
 
+    private void handleTilePreferencesIntent(@Nullable Intent intent) {
+        if (intent == null || mViewPager == null) {
+            return;
+        }
+        if (android.service.quicksettings.TileService.ACTION_QS_TILE_PREFERENCES.equals(intent.getAction())) {
+            mViewPager.setCurrentItem(1, false);
+            if (mSwitchManager != null) {
+                mSwitchManager.setSelectedPosition(1, false);
+            }
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        handleTilePreferencesIntent(intent);
     }
 
     public SwitchManager getSwitchManager() {
@@ -222,6 +239,9 @@ public class HomePageActivity extends AppCompatActivity
         super.onResume();
         PageDecorator.onResume();
         if (mContentAdapter != null) XposedActivateHelper.init(this);
+        if (!mStartupPermsVerified || !PermissionUtils.canReadInstalledApps(this)) {
+            checkStartupPermissionsAsync(false);
+        }
     }
 
     @Override
@@ -241,8 +261,132 @@ public class HomePageActivity extends AppCompatActivity
 
     @Override
     public void onDestroy() {
+        dismissPermissionGateDialog();
         XposedActivateHelper.clear(this);
         super.onDestroy();
+    }
+
+    // HyperTool: 启动权限门禁检测（Root + 读取应用列表）
+    private void checkStartupPermissionsAsync(boolean showFailureToast) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (!mCheckingStartupPerms.compareAndSet(false, true)) {
+            return;
+        }
+        new Thread(() -> {
+            final boolean rootOk;
+            final boolean appsOk;
+            try {
+                rootOk = checkRootPermission();
+                appsOk = PermissionUtils.canReadInstalledApps(HomePageActivity.this);
+            } finally {
+                mCheckingStartupPerms.set(false);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (rootOk && appsOk) {
+                    mStartupPermsVerified = true;
+                    dismissPermissionGateDialog();
+                } else {
+                    mStartupPermsVerified = false;
+                    showPermissionGateDialog(rootOk, appsOk);
+                    if (showFailureToast) {
+                        if (!rootOk && !appsOk) {
+                            Toast.makeText(this, "仍缺少 Root 与读取应用列表权限，请完成授权", Toast.LENGTH_SHORT).show();
+                        } else if (!rootOk) {
+                            Toast.makeText(this, "尚未检测到 Root 权限，请先在 KernelSU / SukiSU 中授权", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "尚未获取读取应用列表权限，请允许授权", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }
+            });
+        }, "HyperTool-StartupPermCheck").start();
+    }
+
+    private void showPermissionGateDialog(boolean rootOk, boolean appsOk) {
+        dismissPermissionGateDialog();
+        StringBuilder msg = new StringBuilder();
+        msg.append("HyperTool 需要以下必要权限才能正常使用：\n\n");
+        msg.append(rootOk ? "✓ Root 权限：已获取\n" : "○ Root 权限：未获取（请在 KernelSU / SukiSU 中授权）\n");
+        msg.append(appsOk ? "✓ 读取应用列表：已获取" : "○ 读取应用列表：未获取（用于作用域与模块管理）");
+
+        String positiveText = !appsOk ? "去授权应用列表" : "重新检测";
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle("需要授予必要权限")
+            .setMessage(msg.toString())
+            .setCancelable(false)
+            .setNegativeButton("退出应用", (d, w) -> {
+                dismissPermissionGateDialog();
+                finishAffinity();
+            })
+            .setPositiveButton(positiveText, null);
+
+        if (!appsOk && !rootOk) {
+            builder.setNeutralButton("重新检测", null);
+        }
+
+        mPermissionGateDialog = builder.create();
+        mPermissionGateDialog.setCancelable(false);
+        mPermissionGateDialog.setCanceledOnTouchOutside(false);
+        mPermissionGateDialog.show();
+
+        // 自定义按钮点击，防止未授权时点击按钮自动关闭门禁弹窗
+        if (mPermissionGateDialog.getButton(DialogInterface.BUTTON_POSITIVE) != null) {
+            mPermissionGateDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (!appsOk) {
+                    requestInstalledAppsPermissionOrOpenSettings();
+                } else {
+                    checkStartupPermissionsAsync(true);
+                }
+            });
+        }
+        if (mPermissionGateDialog.getButton(DialogInterface.BUTTON_NEUTRAL) != null) {
+            mPermissionGateDialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v ->
+                checkStartupPermissionsAsync(true)
+            );
+        }
+    }
+
+    private void requestInstalledAppsPermissionOrOpenSettings() {
+        if (mRequestedAppsPermOnce
+            && !shouldShowRequestPermissionRationale(PermissionUtils.PERMISSION_GET_INSTALLED_APPS)) {
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.fromParts("package", getPackageName(), null));
+                startActivity(intent);
+                Toast.makeText(this, "请在权限管理中开启「读取应用列表」后返回", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                requestPermissions(new String[]{PermissionUtils.PERMISSION_GET_INSTALLED_APPS}, REQUEST_STARTUP_APPS_PERM);
+            }
+        } else {
+            mRequestedAppsPermOnce = true;
+            requestPermissions(new String[]{PermissionUtils.PERMISSION_GET_INSTALLED_APPS}, REQUEST_STARTUP_APPS_PERM);
+        }
+    }
+
+    private void dismissPermissionGateDialog() {
+        if (mPermissionGateDialog != null) {
+            try {
+                if (mPermissionGateDialog.isShowing()) {
+                    mPermissionGateDialog.dismiss();
+                }
+            } catch (Exception ignored) {
+            }
+            mPermissionGateDialog = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_STARTUP_APPS_PERM) {
+            checkStartupPermissionsAsync(false);
+        }
     }
 
 

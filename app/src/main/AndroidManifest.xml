@@ -97,7 +97,16 @@
             </intent-filter>
         </activity>
 
-        <activity android:theme="@style/HomePageTheme" android:name=".ui.HomePageActivity" />
+        <activity
+            android:name=".ui.HomePageActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/HomePageTheme">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity-alias
             android:name=".ui.LauncherActivity"
@@ -184,6 +193,34 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <service
+            android:name=".tile.WirelessAdbTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_wireless_adb"
+            android:label="无线调试"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".tile.UsbDebugTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_usb_debug"
+            android:label="USB 调试"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
 
         <service
             android:name=".home.safemode.CrashService"

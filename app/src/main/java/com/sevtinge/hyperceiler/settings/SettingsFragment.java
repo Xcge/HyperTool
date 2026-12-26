@@ -27,7 +27,11 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -47,6 +51,7 @@ import com.sevtinge.hyperceiler.home.utils.HeaderManager;
 import com.sevtinge.hyperceiler.libhook.utils.api.BackupUtils;
 import com.sevtinge.hyperceiler.search.SearchHelper;
 import com.sevtinge.hyperceiler.sub.ScopePickerActivity;
+import com.sevtinge.hyperceiler.tile.AdbDebugHelper;
 import com.sevtinge.hyperceiler.ui.LauncherActivity;
 import com.sevtinge.hyperceiler.ui.SplashActivity;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
@@ -59,7 +64,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import fan.appcompat.app.AlertDialog;
 import fan.internal.utils.ViewUtils;
@@ -79,8 +83,10 @@ public class SettingsFragment extends BasePreferenceFragment
     SwitchPreference mScopeSyncPreference;
     Preference mScopePreference;
     Preference mHotReloadPreference;
-    Preference mPermRoot;
-    Preference mPermApps;
+    Preference mAdbFixedPort;
+    SwitchPreference mAdbLockGuard;
+    SwitchPreference mAdbCloseRandomTls;
+    SwitchPreference mAdbLinkUsb;
     private final ScopeManager.ServiceStateListener mServiceStateListener =
         service -> updateHotReloadPreferenceVisibility();
 
@@ -90,7 +96,6 @@ public class SettingsFragment extends BasePreferenceFragment
     private static final int ACTION_RESTORE = 1;
     private static final int REQUEST_GET_INSTALLED_APPS = 1204;
     private Uri mPendingRestoreUri;
-    private final AtomicBoolean mCheckingRoot = new AtomicBoolean(false);
 
     private final ActivityResultLauncher<Intent> mBackupLauncher = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(),
@@ -136,9 +141,43 @@ public class SettingsFragment extends BasePreferenceFragment
         mHotReloadPreference = findPreference("prefs_key_settings_hot_reload");
         updateHotReloadPreferenceVisibility();
 
-        // HyperTool: 权限设置（从关于页迁移而来），点击授权 + 实时状态（由 onResume 统一触发，避免重复 fork su）
-        mPermRoot = findPreference("prefs_key_perm_root");
-        mPermApps = findPreference("prefs_key_perm_apps");
+        // HyperTool: 调试磁贴设置（固定端口、锁屏保护、随机端口清理、联动 USB 调试）
+        mAdbFixedPort = findPreference("prefs_key_adb_fixed_port");
+        mAdbLockGuard = findPreference("prefs_key_adb_tile_lock_guard");
+        mAdbCloseRandomTls = findPreference("prefs_key_adb_tile_close_random_tls");
+        mAdbLinkUsb = findPreference("prefs_key_adb_tile_link_usb");
+
+        if (mAdbFixedPort != null) {
+            mAdbFixedPort.setOnPreferenceClickListener(preference -> {
+                showFixedPortDialog();
+                return true;
+            });
+            refreshAdbTilePreferences();
+        }
+        if (mAdbLockGuard != null) {
+            mAdbLockGuard.setPersistent(false);
+            mAdbLockGuard.setChecked(AdbDebugHelper.isLockGuardEnabled(requireContext()));
+            mAdbLockGuard.setOnPreferenceChangeListener((preference, newValue) -> {
+                AdbDebugHelper.setLockGuardEnabled(requireContext(), Boolean.TRUE.equals(newValue));
+                return true;
+            });
+        }
+        if (mAdbCloseRandomTls != null) {
+            mAdbCloseRandomTls.setPersistent(false);
+            mAdbCloseRandomTls.setChecked(AdbDebugHelper.isCloseRandomTlsEnabled(requireContext()));
+            mAdbCloseRandomTls.setOnPreferenceChangeListener((preference, newValue) -> {
+                AdbDebugHelper.setCloseRandomTlsEnabled(requireContext(), Boolean.TRUE.equals(newValue));
+                return true;
+            });
+        }
+        if (mAdbLinkUsb != null) {
+            mAdbLinkUsb.setPersistent(false);
+            mAdbLinkUsb.setChecked(AdbDebugHelper.isLinkUsbDebugEnabled(requireContext()));
+            mAdbLinkUsb.setOnPreferenceChangeListener((preference, newValue) -> {
+                AdbDebugHelper.setLinkUsbDebugEnabled(requireContext(), Boolean.TRUE.equals(newValue));
+                return true;
+            });
+        }
 
         // HyperTool: Hook 总开关，直接控制 allow_hook 并同步至 LSPosed 远端偏好
         SwitchPreference enableHook = findPreference("prefs_key_enable_hook");
@@ -299,41 +338,6 @@ public class SettingsFragment extends BasePreferenceFragment
     @Override
     public boolean onPreferenceClick(@NonNull Preference preference) {
         switch (preference.getKey()) {
-            case "prefs_key_perm_root" -> {
-                if (!mCheckingRoot.compareAndSet(false, true)) {
-                    break;
-                }
-                if (mPermRoot != null) {
-                    mPermRoot.setSummary("○ 检测中…");
-                }
-                new Thread(() -> {
-                    final boolean ok;
-                    try {
-                        ok = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
-                    } finally {
-                        mCheckingRoot.set(false);
-                    }
-                    Activity act = getActivity();
-                    if (act != null && isAdded()) {
-                        act.runOnUiThread(() -> {
-                            if (!isAdded()) return;
-                            if (!ok) {
-                                Toast.makeText(requireContext(),
-                                    "尚未获取 Root，请先在 KernelSU 中授权 HyperTool，再点此项刷新",
-                                    Toast.LENGTH_LONG).show();
-                            }
-                            if (mPermRoot != null) {
-                                mPermRoot.setSummary(ok ? "✓ 已获取" : "○ 点击获取");
-                            }
-                        });
-                    }
-                }, "HyperTool-RootCheck").start();
-            }
-            case "prefs_key_perm_apps" -> {
-                if (!PermissionUtils.canReadInstalledApps(requireContext())) {
-                    requestPermissions(new String[]{PermissionUtils.PERMISSION_GET_INSTALLED_APPS}, 9004);
-                }
-            }
             case "prefs_key_back" -> mBackupLauncher.launch(BackupUtils.getCreateDocumentIntent());
             case "prefs_key_rest" -> mRestoreLauncher.launch(BackupUtils.getOpenDocumentIntent());
             case "prefs_key_reset" -> {
@@ -361,38 +365,87 @@ public class SettingsFragment extends BasePreferenceFragment
         }
     }
 
-    // HyperTool: 权限设置状态刷新（Root 异步检测带去重防抖，应用列表即时）
-    private void refreshPermissionPreferences() {
-        if (!isAdded()) return;
-        boolean appsOk = PermissionUtils.canReadInstalledApps(requireContext());
-        if (mPermApps != null) {
-            mPermApps.setSummary((appsOk ? "✓ 已获取" : "○ 点击获取"));
-        }
-        if (mPermRoot != null && mCheckingRoot.compareAndSet(false, true)) {
-            mPermRoot.setSummary("○ 检测中…");
-            new Thread(() -> {
-                final boolean rootOk;
-                try {
-                    rootOk = com.sevtinge.hyperceiler.ui.HomePageActivity.checkRootPermission();
-                } finally {
-                    mCheckingRoot.set(false);
-                }
-                Activity act = getActivity();
-                if (act != null && isAdded()) {
-                    act.runOnUiThread(() -> {
-                        if (isAdded() && mPermRoot != null) {
-                            mPermRoot.setSummary(rootOk ? "✓ 已获取" : "○ 点击获取");
-                        }
-                    });
-                }
-            }, "HyperTool-RootCheck").start();
-        }
-    }
-
     @Override
     public void onResume() {
         super.onResume();
-        if (mPermRoot != null || mPermApps != null) refreshPermissionPreferences();
+        refreshAdbTilePreferences();
+    }
+
+    private void refreshAdbTilePreferences() {
+        if (!isAdded() || mAdbFixedPort == null) return;
+        Context ctx = requireContext();
+        int port = AdbDebugHelper.getFixedPort(ctx);
+        if (AdbDebugHelper.isWirelessTcpActive()) {
+            int activePort = AdbDebugHelper.getActiveTcpPort();
+            String fastIp = AdbDebugHelper.getWifiIpv4Fast(ctx);
+            if (fastIp != null && !fastIp.isEmpty()) {
+                mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (" + fastIp + ":" + activePort + ")");
+            } else {
+                mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (:" + activePort + ")");
+                AdbDebugHelper.getBestLocalIpv4Async(ctx, ip -> {
+                    if (isAdded() && mAdbFixedPort != null && AdbDebugHelper.isWirelessTcpActive()) {
+                        if (ip != null && !ip.isEmpty()) {
+                            mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (" + ip + ":" + activePort + ")");
+                        }
+                    }
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
+        } else {
+            mAdbFixedPort.setSummary("端口 " + port + " · 未运行");
+        }
+    }
+
+    private void showFixedPortDialog() {
+        Context ctx = requireContext();
+        int currentPort = AdbDebugHelper.getFixedPort(ctx);
+        float density = ctx.getResources().getDisplayMetrics().density;
+        int padH = (int) (24 * density);
+        int padV = (int) (8 * density);
+
+        EditText editText = new EditText(ctx);
+        editText.setInputType(InputType.TYPE_CLASS_NUMBER);
+        editText.setSingleLine(true);
+        editText.setHint("1024 - 65535");
+        editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
+        editText.setText(String.valueOf(currentPort));
+        editText.setSelection(editText.getText().length());
+
+        FrameLayout container = new FrameLayout(ctx);
+        container.setPadding(padH, padV, padH, padV);
+        container.addView(editText);
+
+        new AlertDialog.Builder(ctx)
+            .setTitle("固定无线调试端口")
+            .setMessage("有效范围 1024 - 65535（默认 5555）。若无线调试正在运行，保存后会自动切换端口。")
+            .setView(container)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                String raw = editText.getText() == null ? "" : editText.getText().toString().trim();
+                int port;
+                try {
+                    port = Integer.parseInt(raw);
+                } catch (NumberFormatException e) {
+                    Toast.makeText(ctx, "请输入有效的数字端口号", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (!AdbDebugHelper.setFixedPort(ctx, port)) {
+                    Toast.makeText(ctx, "端口号必须在 1024 - 65535 之间", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                boolean wasRunning = AdbDebugHelper.isWirelessTcpActive();
+                AdbDebugHelper.applyPortIfRunningAsync(ctx, port, ok -> {
+                    if (isAdded()) {
+                        refreshAdbTilePreferences();
+                        String msg = wasRunning
+                            ? (ok ? "已切换无线调试端口至 " + port : "端口已保存，但重启 adbd 失败，请检查 Root 权限")
+                            : "已保存固定端口 " + port;
+                        Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show();
+                    }
+                    return kotlin.Unit.INSTANCE;
+                });
+            })
+            .show();
     }
 
     private void showHotReloadEntry() {
@@ -652,10 +705,6 @@ public class SettingsFragment extends BasePreferenceFragment
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 9004) {
-            refreshPermissionPreferences();
-            return;
-        }
         if (requestCode != REQUEST_GET_INSTALLED_APPS) {
             return;
         }

@@ -52,14 +52,29 @@
 
     </PreferenceCategory>
 
-    <!-- HyperTool: 权限设置（从关于页迁移至此，点击授权、实时刷新状态） -->
-    <PreferenceCategory android:title="权限设置">
+    <!-- HyperTool: 控制中心快捷调试磁贴设置 -->
+    <PreferenceCategory android:title="调试磁贴">
         <Preference
-            android:key="prefs_key_perm_root"
-            android:title="Root 权限" />
-        <Preference
-            android:key="prefs_key_perm_apps"
-            android:title="读取应用列表" />
+            android:key="prefs_key_adb_fixed_port"
+            android:title="固定无线调试端口" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_adb_tile_lock_guard"
+            android:summary="锁屏状态下点击调试磁贴不执行切换，防止误触"
+            android:title="锁屏时禁止操作磁贴" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_adb_tile_close_random_tls"
+            android:summary="开启固定端口时自动关闭原生无线调试，避免端口冲突"
+            android:title="关闭系统随机端口无线调试" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_adb_tile_link_usb"
+            android:summary="开启无线调试时自动同步打开 USB 调试"
+            android:title="联动开启 USB 调试" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_module_title">
