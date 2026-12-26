@@ -206,4 +206,43 @@
     <string name="ht_thanks_desc" translatable="false">This project is a secondary build based on HyperCeiler. Thanks to the original author Sevtinge and all contributors for their open source spirit (AGPL-3.0).</string>
     <string name="ht_thanks_link" translatable="false">github.com/Sevtinge/HyperCeiler ↗</string>
     <string name="ht_thanks_url" translatable="false">https://github.com/Sevtinge/HyperCeiler</string>
+
+    <!-- HyperTool: 主页分区与步数修改 -->
+    <string name="home_section_hook">Hook Section</string>
+    <string name="home_section_tools">Tools</string>
+    <string name="step_modifier_title">Step Modifier</string>
+    <string name="step_modifier_summary">Independent Root daemon step control</string>
+    <string name="step_modifier_config_title">Parameters</string>
+    <string name="step_modifier_log_title">Logs &amp; Ledger</string>
+    <string name="step_modifier_today_steps">Today\'s Steps</string>
+    <string name="step_modifier_real_steps">Real</string>
+    <string name="step_modifier_added_steps">Added</string>
+    <string name="step_modifier_target_steps">Target</string>
+    <string name="step_modifier_last_write">Last write: %1$s</string>
+    <string name="step_modifier_daemon_running">Daemon active</string>
+    <string name="step_modifier_daemon_stopped">Daemon stopped</string>
+    <string name="step_modifier_btn_start">Start</string>
+    <string name="step_modifier_btn_stop">Stop</string>
+    <string name="step_modifier_btn_restart">Restart Daemon</string>
+    <string name="step_modifier_btn_refresh">Refresh</string>
+    <string name="step_modifier_quick_modify_title">Quick Step Adjustment</string>
+    <string name="step_modifier_btn_add_1000">+1000</string>
+    <string name="step_modifier_btn_add_5000">+5000</string>
+    <string name="step_modifier_btn_custom_add">Custom Add</string>
+    <string name="step_modifier_btn_undo">Undo Added</string>
+    <string name="step_modifier_dialog_add_title">Add Steps</string>
+    <string name="step_modifier_dialog_add_hint">Enter steps (1 - 1000000)</string>
+    <string name="step_modifier_dialog_undo_title">Undo Added Steps</string>
+    <string name="step_modifier_dialog_undo_hint">Leave blank to undo all today, or enter steps</string>
+    <string name="step_modifier_deploying">Deploying Root scripts…</string>
+    <string name="step_modifier_non_xiaomi">Only Xiaomi / HyperOS devices are supported</string>
+    <string name="step_modifier_root_denied">Root permission required</string>
+    <string name="step_modifier_export_diag">Export Diagnostic Report</string>
+    <string name="step_modifier_export_success">Report exported: %1$s</string>
+    <string name="step_modifier_export_failed">Failed to export report</string>
+    <string name="step_modifier_no_logs">No logs for this date</string>
+    <string name="step_modifier_no_records">No ledger records for this date</string>
+    <string name="step_modifier_tab_logs">Run Logs</string>
+    <string name="step_modifier_tab_records">Write Ledger</string>
+    <string name="step_modifier_select_date">Select Date</string>
 </resources>

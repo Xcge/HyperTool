@@ -16,4 +16,16 @@
         <item>1</item>
         <item>2</item>
     </string-array>
+
+    <string-array name="step_modifier_pace_entries">
+        <item>手动（固定 / 随机区间）</item>
+        <item>倍数跟随（真实步数 × 倍数）</item>
+        <item>自动配速</item>
+    </string-array>
+
+    <string-array name="step_modifier_pace_values">
+        <item>手动</item>
+        <item>倍数跟随</item>
+        <item>自动</item>
+    </string-array>
 </resources>

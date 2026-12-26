@@ -193,4 +193,43 @@
     <string name="ht_thanks_desc">本项目基于 HyperCeiler 二次编译，感谢原作者 Sevtinge 及各位贡献者的开源精神（AGPL-3.0）。</string>
     <string name="ht_thanks_link">github.com/Sevtinge/HyperCeiler ↗</string>
     <string name="ht_thanks_url" translatable="false">https://github.com/Sevtinge/HyperCeiler</string>
+
+    <!-- HyperTool: 主页分区与步数修改 -->
+    <string name="home_section_hook">Hook 区</string>
+    <string name="home_section_tools">功能区</string>
+    <string name="step_modifier_title">步数修改</string>
+    <string name="step_modifier_summary">独立 Root 守护计步控制</string>
+    <string name="step_modifier_config_title">核心参数配置</string>
+    <string name="step_modifier_log_title">运行日志与账本</string>
+    <string name="step_modifier_today_steps">今日总步数</string>
+    <string name="step_modifier_real_steps">真实步数</string>
+    <string name="step_modifier_added_steps">写入步数</string>
+    <string name="step_modifier_target_steps">今日目标</string>
+    <string name="step_modifier_last_write">最后写入：%1$s</string>
+    <string name="step_modifier_daemon_running">守护运行中</string>
+    <string name="step_modifier_daemon_stopped">守护未运行</string>
+    <string name="step_modifier_btn_start">启动</string>
+    <string name="step_modifier_btn_stop">停止</string>
+    <string name="step_modifier_btn_restart">重启守护</string>
+    <string name="step_modifier_btn_refresh">刷新</string>
+    <string name="step_modifier_quick_modify_title">直接修改步数</string>
+    <string name="step_modifier_btn_add_1000">+1000 步</string>
+    <string name="step_modifier_btn_add_5000">+5000 步</string>
+    <string name="step_modifier_btn_custom_add">自定义加步</string>
+    <string name="step_modifier_btn_undo">撤销写入</string>
+    <string name="step_modifier_dialog_add_title">自定义增加步数</string>
+    <string name="step_modifier_dialog_add_hint">输入步数（1 - 1000000）</string>
+    <string name="step_modifier_dialog_undo_title">撤销已写入步数</string>
+    <string name="step_modifier_dialog_undo_hint">留空撤销今日全部写入，或输入撤销步数</string>
+    <string name="step_modifier_deploying">正在初始化 Root 步数守护环境…</string>
+    <string name="step_modifier_non_xiaomi">仅支持小米 / HyperOS 设备使用</string>
+    <string name="step_modifier_root_denied">需要授予 Root 权限才能使用步数修改</string>
+    <string name="step_modifier_export_diag">导出诊断报告</string>
+    <string name="step_modifier_export_success">诊断报告已导出：%1$s</string>
+    <string name="step_modifier_export_failed">导出诊断报告失败</string>
+    <string name="step_modifier_no_logs">当日暂无运行日志</string>
+    <string name="step_modifier_no_records">当日暂无写入账本记录</string>
+    <string name="step_modifier_tab_logs">运行日志</string>
+    <string name="step_modifier_tab_records">写入账本</string>
+    <string name="step_modifier_select_date">切换日期</string>
 </resources>

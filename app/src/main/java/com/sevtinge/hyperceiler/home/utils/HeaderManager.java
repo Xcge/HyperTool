@@ -3,6 +3,7 @@ package com.sevtinge.hyperceiler.home.utils;
 import android.content.Context;
 import android.text.TextUtils;
 
+import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.home.Header;
 import com.sevtinge.hyperceiler.home.HomePageFragment;
@@ -32,10 +33,18 @@ public class HeaderManager {
             return filtered;
         }
 
+        int currentGroupId = 0;
         for (Header header : allHeaders) {
-            if (header != null && header.displayStatus) {
-                filtered.add(header);
+            if (header == null || !header.displayStatus) {
+                continue;
             }
+            if (isCategoryHeader(header)) {
+                header.groupId = Integer.MIN_VALUE;
+                currentGroupId++;
+            } else {
+                header.groupId = currentGroupId;
+            }
+            filtered.add(header);
         }
         return filtered;
     }
@@ -70,6 +79,9 @@ public class HeaderManager {
         }
 
         for (Header header : allHeaders) {
+            if (header == null || isCategoryHeader(header) || header.id == R.id.step_modifier) {
+                continue;
+            }
             if (!isHeaderAvailable(context, header)) {
                 continue;
             }
@@ -337,6 +349,10 @@ public class HeaderManager {
         return headers;
     }
 
+    private static boolean isCategoryHeader(Header header) {
+        return header != null && header.fragment == null && header.intent == null;
+    }
+
     private static boolean shouldDisplayHeader(
         Context context,
         Header header,
@@ -344,6 +360,10 @@ public class HeaderManager {
         Set<String> scopePackages,
         boolean useScopeSync
     ) {
+        if (isCategoryHeader(header) || header.id == R.id.step_modifier) {
+            return true;
+        }
+
         if (!isHeaderAvailable(context, header)) {
             return false;
         }
