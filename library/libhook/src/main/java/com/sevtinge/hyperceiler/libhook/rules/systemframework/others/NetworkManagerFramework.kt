@@ -74,6 +74,7 @@ class NetworkManagerFramework : BaseHook() {
         const val CMD_APPLY_SOFTAP_CONFIG = "APPLY_SOFTAP_CONFIG"
         const val CMD_BLOCK_CLIENT = "BLOCK_CLIENT"
         const val CMD_UNBLOCK_CLIENT = "UNBLOCK_CLIENT"
+        const val CMD_RESET_QUOTA = "RESET_QUOTA"
 
         private const val TETHERING_WIFI = 0
         private const val WIFI_AP_STATE_DISABLED = 11
@@ -82,6 +83,13 @@ class NetworkManagerFramework : BaseHook() {
         private const val KEY_STATIC_SUBNET_ENABLE = "net_mgr_static_subnet_enable"
         private const val KEY_STATIC_SUBNET_CIDR = "net_mgr_static_subnet_cidr"
         private const val DEFAULT_STATIC_SUBNET_CIDR = "192.168.43.1/24"
+        private const val KEY_QUOTA_ENABLE = "net_mgr_quota_enable"
+        private const val KEY_QUOTA_LIMIT_MB = "net_mgr_quota_limit_mb"
+        private const val KEY_QUOTA_ACTION = "net_mgr_quota_action"
+        private const val DEFAULT_QUOTA_LIMIT_MB = 1024
+        private const val QUOTA_ACTION_NOTIFY = "notify_only"
+        private const val QUOTA_ACTION_AUTO_STOP = "auto_stop"
+        private const val QUOTA_POLL_INTERVAL_MS = 10_000L
 
         private val RETRY_DELAYS_MS = longArrayOf(5_000L, 10_000L, 15_000L)
 
@@ -106,6 +114,27 @@ class NetworkManagerFramework : BaseHook() {
         @Volatile
         private var sStartedBeforeUnlock: Boolean = false
 
+        @Volatile
+        private var sLastSoftApIface: String = ""
+
+        @Volatile
+        private var sQuotaIface: String = ""
+
+        @Volatile
+        private var sQuotaBaseBytes: Long = -1L
+
+        @Volatile
+        private var sQuotaUsedBytes: Long = 0L
+
+        @Volatile
+        private var sQuotaExceeded: Boolean = false
+
+        @Volatile
+        private var sQuotaAutoStopped: Boolean = false
+
+        @Volatile
+        private var sQuotaPolling: Boolean = false
+
         private val sOnlineClientsByInstance = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
         private val sOnlineClientMacs = CopyOnWriteArrayList<String>()
 
@@ -123,6 +152,25 @@ class NetworkManagerFramework : BaseHook() {
     }
 
     private var softApCallbackProxy: Any? = null
+
+    private val quotaCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!sQuotaPolling || !sInitialized) return
+            val ctx = sSystemContext
+            if (ctx == null || !isHotspotActive(ctx)) {
+                stopQuotaMonitor(preserveExceeded = sQuotaAutoStopped)
+                return
+            }
+            try {
+                sampleAndCheckQuota(ctx)
+            } catch (t: Throwable) {
+                AndroidLog.w(LOG_TAG, "system", "quotaCheckRunnable error", t)
+            }
+            if (sQuotaPolling && sApState == WIFI_AP_STATE_ENABLED) {
+                workerHandler.postDelayed(this, QUOTA_POLL_INTERVAL_MS)
+            }
+        }
+    }
 
     private val systemEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -215,6 +263,12 @@ class NetworkManagerFramework : BaseHook() {
                         CMD_UNBLOCK_CLIENT -> {
                             val mac = intent.getStringExtra("mac").orEmpty().trim()
                             val res = updateBlockedClient(ctx, mac, block = false)
+                            response.put("ok", res.first)
+                            response.put("message", res.second)
+                            response.put("snapshot", buildSnapshotJson(ctx))
+                        }
+                        CMD_RESET_QUOTA -> {
+                            val res = resetQuotaBaseline(ctx)
                             response.put("ok", res.first)
                             response.put("message", res.second)
                             response.put("snapshot", buildSnapshotJson(ctx))
@@ -352,10 +406,14 @@ class NetworkManagerFramework : BaseHook() {
                 registerSoftApCallback(context)
                 sInitialized = true
                 putHotReloadRuntimeState(HOT_RELOAD_CONTEXT_KEY, context)
+                if (isHotspotActive(context)) {
+                    startQuotaMonitor(resetBaseline = false)
+                }
 
                 registerHotReloadCleanup {
                     synchronized(NetworkManagerFramework::class.java) {
                         if (!sInitialized) return@synchronized
+                        stopQuotaMonitor(preserveExceeded = false)
                         try {
                             context.unregisterReceiver(systemEventReceiver)
                         } catch (_: Throwable) {
@@ -418,12 +476,20 @@ class NetworkManagerFramework : BaseHook() {
                             if (state == WIFI_AP_STATE_DISABLED) {
                                 sOnlineClientsByInstance.clear()
                                 sOnlineClientMacs.clear()
+                                stopQuotaMonitor(preserveExceeded = sQuotaAutoStopped)
                             } else if (state == WIFI_AP_STATE_ENABLED) {
+                                startQuotaMonitor(resetBaseline = true)
                                 sSystemContext?.let { ctx ->
                                     if (isUserUnlocked(ctx)) {
                                         persistRealSoftApConfigToDe(ctx)
                                     }
                                 }
+                            }
+                        }
+                        "onInfoChanged" -> {
+                            val iface = extractSoftApIfaceFromInfoArgs(args)
+                            if (!iface.isNullOrBlank()) {
+                                sLastSoftApIface = iface
                             }
                         }
                         "onConnectedClientsChanged" -> {
@@ -1082,6 +1148,17 @@ class NetworkManagerFramework : BaseHook() {
     private fun buildSnapshotJson(context: Context): JSONObject {
         val root = JSONObject()
         val active = isHotspotActive(context)
+        if (active) {
+            if (!sQuotaPolling && sInitialized) {
+                startQuotaMonitor(resetBaseline = false)
+            }
+            sampleAndCheckQuota(context)
+        }
+        val quotaEnabled = PrefsBridge.getBoolean(KEY_QUOTA_ENABLE, false)
+        val quotaLimitMb = PrefsBridge.getInt(KEY_QUOTA_LIMIT_MB, DEFAULT_QUOTA_LIMIT_MB).coerceAtLeast(1)
+        val quotaLimitBytes = quotaLimitMb.toLong() * 1024L * 1024L
+        val quotaAction = PrefsBridge.getString(KEY_QUOTA_ACTION, QUOTA_ACTION_NOTIFY)
+
         root.put("hookActive", true)
         root.put("apState", sApState)
         root.put("apEnabled", active)
@@ -1089,6 +1166,13 @@ class NetworkManagerFramework : BaseHook() {
         root.put("lastBootResult", sLastBootResult)
         root.put("staticSubnetEnabled", PrefsBridge.getBoolean(KEY_STATIC_SUBNET_ENABLE, false))
         root.put("staticSubnetCidr", PrefsBridge.getString(KEY_STATIC_SUBNET_CIDR, DEFAULT_STATIC_SUBNET_CIDR))
+        root.put("quotaEnabled", quotaEnabled)
+        root.put("quotaLimitMb", quotaLimitMb)
+        root.put("quotaLimitBytes", quotaLimitBytes)
+        root.put("quotaUsedBytes", sQuotaUsedBytes)
+        root.put("quotaExceeded", sQuotaExceeded)
+        root.put("quotaAction", quotaAction)
+        root.put("quotaIface", sQuotaIface)
 
         val onlineArr = JSONArray()
         for (mac in sOnlineClientMacs) {
@@ -1169,6 +1253,176 @@ class NetworkManagerFramework : BaseHook() {
         root.put("softApConfig", cfgJson)
         root.put("blockedClients", blockedArr)
         return root
+    }
+
+    private fun startQuotaMonitor(resetBaseline: Boolean) {
+        workerHandler.removeCallbacks(quotaCheckRunnable)
+        if (resetBaseline) {
+            sQuotaIface = ""
+            sQuotaBaseBytes = -1L
+            sQuotaUsedBytes = 0L
+            sQuotaExceeded = false
+            sQuotaAutoStopped = false
+        }
+        sQuotaPolling = true
+        workerHandler.postDelayed(quotaCheckRunnable, 1_500L)
+    }
+
+    private fun stopQuotaMonitor(preserveExceeded: Boolean) {
+        sQuotaPolling = false
+        workerHandler.removeCallbacks(quotaCheckRunnable)
+        sQuotaIface = ""
+        sQuotaBaseBytes = -1L
+        if (!preserveExceeded) {
+            sQuotaUsedBytes = 0L
+            sQuotaExceeded = false
+        }
+        sQuotaAutoStopped = false
+    }
+
+    private fun resetQuotaBaseline(context: Context): Pair<Boolean, String> {
+        val iface = resolveHotspotStatsIface()
+        if (iface.isNotEmpty()) {
+            val total = readIfaceTotalBytes(iface)
+            if (total != null) {
+                sQuotaIface = iface
+                sQuotaBaseBytes = total
+            } else {
+                sQuotaBaseBytes = -1L
+            }
+        } else {
+            sQuotaIface = ""
+            sQuotaBaseBytes = -1L
+        }
+        sQuotaUsedBytes = 0L
+        sQuotaExceeded = false
+        sQuotaAutoStopped = false
+        return true to "已重置本次热点流量计数"
+    }
+
+    private fun sampleAndCheckQuota(context: Context) {
+        var iface = sQuotaIface
+        if (iface.isEmpty() || !isIfaceUp(iface)) {
+            iface = resolveHotspotStatsIface()
+            if (iface.isEmpty()) return
+            if (iface != sQuotaIface) {
+                sQuotaIface = iface
+                sQuotaBaseBytes = -1L
+            }
+        }
+        val curTotal = readIfaceTotalBytes(iface) ?: return
+        if (sQuotaBaseBytes < 0L || curTotal < sQuotaBaseBytes) {
+            // 首次采样或网卡重置计数时重锚基线
+            sQuotaBaseBytes = curTotal
+            sQuotaUsedBytes = 0L
+        } else {
+            sQuotaUsedBytes = (curTotal - sQuotaBaseBytes).coerceAtLeast(0L)
+        }
+
+        val quotaEnabled = PrefsBridge.getBoolean(KEY_QUOTA_ENABLE, false)
+        if (!quotaEnabled) {
+            sQuotaExceeded = false
+            return
+        }
+        val limitMb = PrefsBridge.getInt(KEY_QUOTA_LIMIT_MB, DEFAULT_QUOTA_LIMIT_MB).coerceAtLeast(1)
+        val limitBytes = limitMb.toLong() * 1024L * 1024L
+        if (sQuotaUsedBytes >= limitBytes) {
+            sQuotaExceeded = true
+            val action = PrefsBridge.getString(KEY_QUOTA_ACTION, QUOTA_ACTION_NOTIFY)
+            if (action == QUOTA_ACTION_AUTO_STOP && !sQuotaAutoStopped) {
+                sQuotaAutoStopped = true
+                AndroidLog.i(
+                    LOG_TAG,
+                    "system",
+                    "Hotspot quota exceeded ($sQuotaUsedBytes >= $limitBytes bytes on $iface), auto-stopping hotspot"
+                )
+                val token = Binder.clearCallingIdentity()
+                try {
+                    toggleHotspotSync(context, enable = false)
+                } finally {
+                    Binder.restoreCallingIdentity(token)
+                }
+            }
+        } else {
+            sQuotaExceeded = false
+        }
+    }
+
+    private fun extractSoftApIfaceFromInfoArgs(args: Array<Any?>?): String? {
+        if (args == null) return null
+        for (arg in args) {
+            if (arg == null) continue
+            if (arg is List<*>) {
+                for (item in arg) {
+                    if (item == null) continue
+                    val id = try {
+                        callMethod(item, "getApInstanceIdentifier") as? String
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (!id.isNullOrBlank()) return id
+                }
+            } else {
+                val id = try {
+                    callMethod(arg, "getApInstanceIdentifier") as? String
+                } catch (_: Throwable) {
+                    null
+                }
+                if (!id.isNullOrBlank()) return id
+            }
+        }
+        return null
+    }
+
+    private fun resolveHotspotStatsIface(): String {
+        val hinted = sLastSoftApIface.trim()
+        if (hinted.isNotEmpty() && isIfaceUp(hinted)) {
+            return hinted
+        }
+        val netDir = File("/sys/class/net")
+        val names = try {
+            netDir.list()?.toList().orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (names.isEmpty()) return ""
+        val priorityPrefixes = listOf("wlan2", "swlan", "ap", "softap", "wlan1")
+        for (prefix in priorityPrefixes) {
+            val match = names.firstOrNull { name ->
+                name.startsWith(prefix) && isIfaceUp(name)
+            }
+            if (match != null) return match
+        }
+        return ""
+    }
+
+    private fun isIfaceUp(iface: String): Boolean {
+        val dir = File("/sys/class/net/$iface")
+        if (!dir.isDirectory) return false
+        val oper = try {
+            File(dir, "operstate").readText().trim().lowercase(Locale.ROOT)
+        } catch (_: Throwable) {
+            ""
+        }
+        if (oper == "up") return true
+        val carrier = try {
+            File(dir, "carrier").readText().trim()
+        } catch (_: Throwable) {
+            ""
+        }
+        return carrier == "1"
+    }
+
+    private fun readIfaceTotalBytes(iface: String): Long? {
+        return try {
+            val rx = File("/sys/class/net/$iface/statistics/rx_bytes").readText().trim().toLongOrNull()
+                ?: return null
+            val tx = File("/sys/class/net/$iface/statistics/tx_bytes").readText().trim().toLongOrNull()
+                ?: return null
+            (rx + tx).coerceAtLeast(0L)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun nowString(): String {

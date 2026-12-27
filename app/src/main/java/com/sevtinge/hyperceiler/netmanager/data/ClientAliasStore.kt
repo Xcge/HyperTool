@@ -14,6 +14,7 @@ object ClientAliasStore {
     private const val PREF_NAME = "hypertool_net_client_store"
     private const val KEY_ALIASES_JSON = "client_aliases_json"
     private const val KEY_LIMITS_JSON = "client_limits_json"
+    private const val KEY_QUOTAS_JSON = "client_quotas_json"
 
     data class RateLimitRule(
         val downKbps: Int = 0, // KB/s，0 表示不限速
@@ -22,6 +23,18 @@ object ClientAliasStore {
     ) {
         val isActive: Boolean
             get() = enabled && (downKbps > 0 || upKbps > 0)
+    }
+
+    data class DeviceQuotaRule(
+        val limitMb: Int = 0,          // MB，0 表示不限额
+        val blockOnExceed: Boolean = false,
+        val enabled: Boolean = false,
+        val baseBytes: Long = 0L       // 重置/起算时的 station totalBytes 基线
+    ) {
+        val isActive: Boolean
+            get() = enabled && limitMb > 0
+        val limitBytes: Long
+            get() = limitMb.coerceAtLeast(0).toLong() * 1024L * 1024L
     }
 
     fun normalizeMac(mac: String): String = mac.trim().lowercase(Locale.ROOT)
@@ -122,6 +135,71 @@ object ClientAliasStore {
 
     fun clearAllLimits(context: Context) {
         prefs(context).edit().remove(KEY_LIMITS_JSON).apply()
+    }
+
+    fun getQuota(context: Context, mac: String): DeviceQuotaRule {
+        val key = normalizeMac(mac)
+        if (key.isEmpty()) return DeviceQuotaRule()
+        return getAllQuotas(context)[key] ?: DeviceQuotaRule()
+    }
+
+    fun setQuota(context: Context, mac: String, rule: DeviceQuotaRule) {
+        val key = normalizeMac(mac)
+        if (key.isEmpty()) return
+        val map = getAllQuotas(context).toMutableMap()
+        if (!rule.isActive) {
+            map.remove(key)
+        } else {
+            map[key] = rule.copy(
+                limitMb = rule.limitMb.coerceIn(1, 1024 * 1024),
+                baseBytes = rule.baseBytes.coerceAtLeast(0L)
+            )
+        }
+        val root = JSONObject()
+        map.forEach { (k, v) ->
+            val obj = JSONObject().apply {
+                put("limitMb", v.limitMb)
+                put("blockOnExceed", v.blockOnExceed)
+                put("enabled", v.enabled)
+                put("baseBytes", v.baseBytes)
+            }
+            root.put(k, obj)
+        }
+        prefs(context).edit().putString(KEY_QUOTAS_JSON, root.toString()).apply()
+    }
+
+    fun getAllQuotas(context: Context): Map<String, DeviceQuotaRule> {
+        val raw = prefs(context).getString(KEY_QUOTAS_JSON, null).orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return try {
+            val root = JSONObject(raw)
+            val result = LinkedHashMap<String, DeviceQuotaRule>()
+            val it = root.keys()
+            while (it.hasNext()) {
+                val rawKey = it.next()
+                val k = normalizeMac(rawKey)
+                val obj = root.optJSONObject(rawKey) ?: continue
+                val limitMb = obj.optInt("limitMb", 0).coerceAtLeast(0)
+                val block = obj.optBoolean("blockOnExceed", false)
+                val enabled = obj.optBoolean("enabled", false)
+                val baseBytes = obj.optLong("baseBytes", 0L).coerceAtLeast(0L)
+                if (k.isNotEmpty() && enabled && limitMb > 0) {
+                    result[k] = DeviceQuotaRule(
+                        limitMb = limitMb,
+                        blockOnExceed = block,
+                        enabled = true,
+                        baseBytes = baseBytes
+                    )
+                }
+            }
+            result
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
+    fun clearAllQuotas(context: Context) {
+        prefs(context).edit().remove(KEY_QUOTAS_JSON).apply()
     }
 
     fun formatCompactRate(kbPerSec: Int): String {

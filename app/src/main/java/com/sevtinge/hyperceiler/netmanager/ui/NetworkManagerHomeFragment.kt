@@ -1,6 +1,7 @@
 package com.sevtinge.hyperceiler.netmanager.ui
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -47,15 +48,21 @@ class NetworkManagerHomeFragment : Fragment() {
     private var ifaceIpTv: TextView? = null
     private var onlineCountTv: TextView? = null
     private var speedTv: TextView? = null
+    private var quotaSection: View? = null
+    private var quotaLabelTv: TextView? = null
+    private var quotaNumbersTv: TextView? = null
+    private var quotaBarFill: View? = null
     private var btnToggleHotspot: TextView? = null
 
     private var entryHotspotCfg: View? = null
     private var entryClients: View? = null
+    private var entryAppFw: View? = null
     private var entrySecurity: View? = null
     private var entryNetOpt: View? = null
     private var entryDiag: View? = null
     private var entryHotspotCfgSummary: TextView? = null
     private var entryClientsSummary: TextView? = null
+    private var entryAppFwSummary: TextView? = null
     private var entrySecuritySummary: TextView? = null
     private var entryNetOptSummary: TextView? = null
 
@@ -64,13 +71,43 @@ class NetworkManagerHomeFragment : Fragment() {
     private var lastTrafficSample: NetDiagRepository.TrafficSample? = null
     private var currentHotspotIface: String? = null
     private var lastHotspotNeighMacs: Set<String> = emptySet()
-    private var optimisticApEnabled: Boolean? = null
+    private var lastHotspotStationMacs: Set<String> = emptySet()
+    private var pendingTargetApState: Boolean? = null
     private var toggleSeq: Int = 0
+    private var togglePollRemaining: Int = 0
+    private var speedTickCount: Int = 0
 
     private val speedHandler = Handler(Looper.getMainLooper())
+    private val togglePollRunnable = object : Runnable {
+        override fun run() {
+            val target = pendingTargetApState ?: return
+            val ctx = context ?: return
+            if (!isAliveUi()) return
+            val mySeq = toggleSeq
+            NetHookBridge.querySnapshotAsync(ctx) { snap ->
+                if (!isAliveUi() || mySeq != toggleSeq) return@querySnapshotAsync
+                lastSnapshot = snap
+                if (snap.hookActive && snap.apEnabled == target) {
+                    pendingTargetApState = null
+                    togglePollRemaining = 0
+                    renderHookSnapshot(snap)
+                    refreshDiag()
+                    refreshSecurity()
+                } else if (togglePollRemaining > 0) {
+                    togglePollRemaining--
+                    speedHandler.postDelayed(this, TOGGLE_POLL_INTERVAL_MS)
+                } else {
+                    pendingTargetApState = null
+                    renderHookSnapshot(snap)
+                    refreshDiag()
+                }
+            }
+        }
+    }
     private val speedTicker = object : Runnable {
         override fun run() {
             if (!isAliveUi()) return
+            speedTickCount++
             NetDiagRepository.collectTrafficSampleAsync(currentHotspotIface) { sample ->
                 if (!isAliveUi() || sample == null) return@collectTrafficSampleAsync
                 val prev = lastTrafficSample
@@ -83,6 +120,13 @@ class NetworkManagerHomeFragment : Fragment() {
                     }
                 }
                 lastTrafficSample = sample
+            }
+            if (speedTickCount % 2 == 0 && lastSnapshot.hookActive && lastSnapshot.quotaEnabled && lastSnapshot.apEnabled) {
+                context?.let { ctx ->
+                    NetHookBridge.querySnapshotAsync(ctx) { snap ->
+                        if (isAliveUi()) renderHookSnapshot(snap)
+                    }
+                }
             }
             speedHandler.postDelayed(this, SPEED_POLL_INTERVAL_MS)
         }
@@ -119,6 +163,7 @@ class NetworkManagerHomeFragment : Fragment() {
     override fun onPause() {
         super.onPause()
         speedHandler.removeCallbacks(speedTicker)
+        speedHandler.removeCallbacks(togglePollRunnable)
     }
 
     private fun setupMenu() {
@@ -189,15 +234,21 @@ class NetworkManagerHomeFragment : Fragment() {
         ifaceIpTv = view.findViewById(R.id.net_hotspot_iface_ip)
         onlineCountTv = view.findViewById(R.id.net_online_count)
         speedTv = view.findViewById(R.id.net_realtime_speed)
+        quotaSection = view.findViewById(R.id.net_quota_section)
+        quotaLabelTv = view.findViewById(R.id.net_quota_label)
+        quotaNumbersTv = view.findViewById(R.id.net_quota_numbers)
+        quotaBarFill = view.findViewById(R.id.net_quota_bar_fill)
         btnToggleHotspot = view.findViewById(R.id.net_btn_toggle_hotspot)
 
         entryHotspotCfg = view.findViewById(R.id.net_entry_hotspot_cfg)
         entryClients = view.findViewById(R.id.net_entry_clients)
+        entryAppFw = view.findViewById(R.id.net_entry_app_fw)
         entrySecurity = view.findViewById(R.id.net_entry_security)
         entryNetOpt = view.findViewById(R.id.net_entry_net_opt)
         entryDiag = view.findViewById(R.id.net_entry_diag)
         entryHotspotCfgSummary = view.findViewById(R.id.net_entry_hotspot_cfg_summary)
         entryClientsSummary = view.findViewById(R.id.net_entry_clients_summary)
+        entryAppFwSummary = view.findViewById(R.id.net_entry_app_fw_summary)
         entrySecuritySummary = view.findViewById(R.id.net_entry_security_summary)
         entryNetOptSummary = view.findViewById(R.id.net_entry_net_opt_summary)
     }
@@ -209,24 +260,52 @@ class NetworkManagerHomeFragment : Fragment() {
                 showToast(getString(R.string.net_mgr_hook_inactive_hint))
                 return@setOnClickListener
             }
-            val currentShown = optimisticApEnabled ?: lastSnapshot.apEnabled
-            val targetEnable = !currentShown
+            if (pendingTargetApState != null) return@setOnClickListener
+            val targetEnable = !lastSnapshot.apEnabled
             val mySeq = ++toggleSeq
-            optimisticApEnabled = targetEnable
-            renderHotspotState(enabled = targetEnable)
+            pendingTargetApState = targetEnable
+            togglePollRemaining = TOGGLE_POLL_MAX_ATTEMPTS
+            speedHandler.removeCallbacks(togglePollRunnable)
+            renderPendingHotspotState(targetEnable)
 
             NetHookBridge.toggleHotspotAsync(ctx, targetEnable) { resp ->
                 if (!isAliveUi() || mySeq != toggleSeq) return@toggleHotspotAsync
-                optimisticApEnabled = null
                 if (!resp.ok) {
+                    pendingTargetApState = null
+                    togglePollRemaining = 0
                     renderHookSnapshot(resp.snapshot)
                     if (resp.message.isNotBlank()) showToast(resp.message)
-                } else {
-                    renderHookSnapshot(resp.snapshot)
+                    return@toggleHotspotAsync
                 }
-                refreshDiag()
-                refreshSecurity()
+                lastSnapshot = resp.snapshot
+                if (resp.snapshot.hookActive && resp.snapshot.apEnabled == targetEnable) {
+                    pendingTargetApState = null
+                    togglePollRemaining = 0
+                    renderHookSnapshot(resp.snapshot)
+                    refreshDiag()
+                    refreshSecurity()
+                } else {
+                    // 状态仍在 ENABLING/DISABLING 过渡中，保持灰色“开启中/关闭中”并轮询直到真实切换完成
+                    renderPendingHotspotState(targetEnable)
+                    speedHandler.postDelayed(togglePollRunnable, TOGGLE_POLL_INTERVAL_MS)
+                }
             }
+        }
+
+        quotaSection?.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            AlertDialog.Builder(ctx)
+                .setTitle("重置本次流量计数")
+                .setMessage("将从当前时刻重新起算本次热点消耗流量。")
+                .setPositiveButton("重置") { _, _ ->
+                    NetHookBridge.resetQuotaAsync(ctx) { resp ->
+                        if (!isAliveUi()) return@resetQuotaAsync
+                        renderHookSnapshot(resp.snapshot)
+                        if (resp.message.isNotBlank()) showToast(resp.message)
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
 
         entryHotspotCfg?.setOnClickListener {
@@ -241,6 +320,14 @@ class NetworkManagerHomeFragment : Fragment() {
             SubSettingLauncher(requireContext())
                 .setDestination(HotspotClientsFragment::class.java.name)
                 .setTitleRes(R.string.net_mgr_entry_clients_title)
+                .setIsSecondLayerPage(true)
+                .launch()
+        }
+
+        entryAppFw?.setOnClickListener {
+            SubSettingLauncher(requireContext())
+                .setDestination(AppFirewallFragment::class.java.name)
+                .setTitleRes(R.string.net_mgr_entry_app_fw_title)
                 .setIsSecondLayerPage(true)
                 .launch()
         }
@@ -311,12 +398,17 @@ class NetworkManagerHomeFragment : Fragment() {
                 else -> "未活跃"
             }
             val activeIface = bundle.hotspotIface
+            lastHotspotStationMacs = bundle.stations
+                .map { it.mac.lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
             lastHotspotNeighMacs = if (activeIface.isNotEmpty()) {
                 bundle.neighbors
                     .filter {
                         it.iface == activeIface &&
                             !it.ip.contains(":") &&
-                            (it.state == "REACHABLE" || it.state == "DELAY" || it.state == "PROBE")
+                            it.state != "FAILED" &&
+                            it.state != "INCOMPLETE"
                     }
                     .map { it.mac.lowercase() }
                     .toSet()
@@ -344,12 +436,87 @@ class NetworkManagerHomeFragment : Fragment() {
         }
 
         hookBanner?.visibility = View.GONE
-        val shownEnabled = optimisticApEnabled ?: snap.apEnabled
-        renderHotspotState(enabled = shownEnabled)
+        val pendingTarget = pendingTargetApState
+        if (pendingTarget != null) {
+            if (snap.apEnabled == pendingTarget) {
+                pendingTargetApState = null
+                togglePollRemaining = 0
+                speedHandler.removeCallbacks(togglePollRunnable)
+                renderHotspotState(enabled = snap.apEnabled)
+            } else {
+                renderPendingHotspotState(pendingTarget)
+            }
+        } else {
+            renderHotspotState(enabled = snap.apEnabled)
+        }
         ssidTv?.text = snap.softApConfig.ssid.ifBlank { "未命名热点" }
+        renderQuotaBar(snap, snap.apEnabled)
         updateOnlineCountUi()
         renderHotspotCfgSummary()
         renderSecuritySummary()
+    }
+
+    private fun renderQuotaBar(snap: NetHookBridge.HookSnapshot, hotspotEnabled: Boolean) {
+        val section = quotaSection ?: return
+        val shouldShow = snap.hookActive && snap.quotaEnabled && (hotspotEnabled || snap.quotaExceeded)
+        if (!shouldShow) {
+            section.visibility = View.GONE
+            return
+        }
+        section.visibility = View.VISIBLE
+        val limitBytes = snap.quotaLimitBytes.coerceAtLeast(1L)
+        val usedBytes = snap.quotaUsedBytes.coerceAtLeast(0L)
+        val ratio = (usedBytes.toDouble() / limitBytes.toDouble()).toFloat().coerceIn(0f, 1f)
+        val exceeded = snap.quotaExceeded || usedBytes >= limitBytes
+
+        val barColor = when {
+            exceeded -> Color.parseColor("#FFE05A47")
+            ratio >= 0.9f -> Color.parseColor("#FFE69A28")
+            else -> Color.parseColor("#FF2E7CF6")
+        }
+
+        quotaLabelTv?.text = if (exceeded) {
+            getString(R.string.net_mgr_quota_home_exceeded)
+        } else {
+            getString(R.string.net_mgr_quota_home_label)
+        }
+        quotaLabelTv?.setTextColor(
+            if (exceeded) Color.parseColor("#FFE05A47")
+            else requireContext().getColor(R.color.color_on_surface_tertiary)
+        )
+
+        val usedStr = NetHookBridge.formatQuotaSize(usedBytes)
+        val limitStr = NetHookBridge.formatQuotaLimitLabel(snap.quotaLimitMb)
+        quotaNumbersTv?.text = "$usedStr / $limitStr"
+        quotaNumbersTv?.setTextColor(
+            if (exceeded) Color.parseColor("#FFE05A47")
+            else requireContext().getColor(R.color.color_on_surface)
+        )
+
+        val fill = quotaBarFill ?: return
+        val parentView = fill.parent as? View ?: return
+        val radius = 3f * resources.displayMetrics.density
+        fill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(barColor)
+        }
+        parentView.post {
+            if (!isAliveUi()) return@post
+            val totalW = parentView.width
+            if (totalW > 0) {
+                val targetW = if (usedBytes > 0L) {
+                    maxOf((totalW * ratio).toInt(), (4 * resources.displayMetrics.density).toInt())
+                } else {
+                    0
+                }
+                val lp = fill.layoutParams
+                if (lp.width != targetW) {
+                    lp.width = targetW
+                    fill.layoutParams = lp
+                }
+            }
+        }
     }
 
     private fun renderHotspotCfgSummary() {
@@ -371,9 +538,17 @@ class NetworkManagerHomeFragment : Fragment() {
 
     private fun renderSecuritySummary() {
         val sec = lastSecurityStatus
+        entryAppFwSummary?.text = if (sec.appFwCount > 0) {
+            "已限制 ${sec.appFwCount} 个应用"
+        } else {
+            getString(R.string.net_mgr_entry_app_fw_summary)
+        }
+
         val secParts = mutableListOf<String>()
         if (sec.apIsolationActive) secParts.add("隔离已开")
         if (sec.portGuardActive) secParts.add("防护 ${sec.guardPorts.size} 端口")
+        if (sec.ttlEnabled) secParts.add("TTL ${sec.ttlValue}")
+        if (sec.captiveDisabled) secParts.add("已去感叹号")
         entrySecuritySummary?.text = if (secParts.isEmpty()) {
             getString(R.string.net_mgr_entry_security_summary)
         } else {
@@ -382,8 +557,10 @@ class NetworkManagerHomeFragment : Fragment() {
 
         val capsuleParts = mutableListOf<String>()
         if (sec.activeQosCount > 0) capsuleParts.add("限速 ${sec.activeQosCount} 台")
+        if (sec.appFwCount > 0) capsuleParts.add("应用限制 ${sec.appFwCount}")
         if (sec.apIsolationActive) capsuleParts.add("隔离已开")
         if (sec.portGuardActive) capsuleParts.add("端口防护")
+        if (sec.ttlEnabled) capsuleParts.add("TTL ${sec.ttlValue}")
         if (NetHookBridge.isStaticSubnetEnabled()) capsuleParts.add("固定网段")
 
         if (capsuleParts.isEmpty()) {
@@ -392,6 +569,17 @@ class NetworkManagerHomeFragment : Fragment() {
             activeRulesCapsule?.visibility = View.VISIBLE
             activeRulesCapsule?.text = capsuleParts.joinToString(" · ")
         }
+    }
+
+    private fun renderPendingHotspotState(targetEnable: Boolean) {
+        hotspotCapsule?.text = if (targetEnable) "开启中…" else "关闭中…"
+        hotspotCapsule?.setTextColor(Color.parseColor("#FF808080"))
+        val btn = btnToggleHotspot ?: return
+        btn.isEnabled = false
+        btn.alpha = 0.72f
+        btn.text = if (targetEnable) "开启中…" else "关闭中…"
+        btn.setBackgroundResource(R.drawable.bg_step_btn_secondary)
+        btn.setTextColor(Color.parseColor("#FF808080"))
     }
 
     private fun renderHotspotState(enabled: Boolean) {
@@ -404,11 +592,12 @@ class NetworkManagerHomeFragment : Fragment() {
 
     private fun updateOnlineCountUi() {
         if (!lastSnapshot.hookActive) return
-        val enabled = optimisticApEnabled ?: lastSnapshot.apEnabled
+        val enabled = lastSnapshot.apEnabled
         val mergedOnline = if (enabled) {
             val blocked = lastSnapshot.blockedClients.map { it.lowercase() }.toSet()
             val set = LinkedHashSet<String>()
             lastSnapshot.onlineClients.forEach { set.add(it.lowercase()) }
+            lastHotspotStationMacs.forEach { if (!blocked.contains(it)) set.add(it) }
             lastHotspotNeighMacs.forEach { if (!blocked.contains(it)) set.add(it) }
             set.size
         } else {
@@ -416,6 +605,9 @@ class NetworkManagerHomeFragment : Fragment() {
         }
         onlineCountTv?.text = "$mergedOnline 台"
         val parts = mutableListOf("在线 $mergedOnline 台")
+        if (NetHookBridge.isQuotaEnabled()) {
+            parts.add("配额 ${NetHookBridge.formatQuotaLimitLabel(NetHookBridge.getQuotaLimitMb())}")
+        }
         if (lastSecurityStatus.activeQosCount > 0) {
             parts.add("限速 ${lastSecurityStatus.activeQosCount} 台")
         }
@@ -427,6 +619,8 @@ class NetworkManagerHomeFragment : Fragment() {
 
     private fun updateToggleButton(enabled: Boolean) {
         val btn = btnToggleHotspot ?: return
+        btn.isEnabled = true
+        btn.alpha = 1.0f
         if (enabled) {
             btn.setText(R.string.net_mgr_btn_stop_hotspot)
             btn.setBackgroundResource(R.drawable.bg_step_btn_danger)
@@ -447,17 +641,27 @@ class NetworkManagerHomeFragment : Fragment() {
             isChecked = false
             setTextColor(ctx.getColor(R.color.color_on_surface))
         }
+        val cbRestoreCaptive = CheckBox(ctx).apply {
+            text = "同步恢复 Wi-Fi 连通性探测默认设置"
+            isChecked = false
+            setTextColor(ctx.getColor(R.color.color_on_surface))
+        }
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp16, dp8, dp16, dp8)
             addView(cbStopOpt)
+            addView(cbRestoreCaptive)
         }
         AlertDialog.Builder(ctx)
             .setTitle("重置 HyperTool 网络规则")
-            .setMessage("仅清除限速与局域网隔离规则，不影响系统默认网络与代理配置。")
+            .setMessage("清除限速、局域网隔离、应用断网与 TTL 规则，不影响系统默认网络与代理配置。")
             .setView(box)
             .setPositiveButton("确认清理") { _, _ ->
-                NetIsolationManager.clearAllHyperToolRulesAsync(ctx, cbStopOpt.isChecked) { res ->
+                NetIsolationManager.clearAllHyperToolRulesAsync(
+                    ctx,
+                    alsoStopNetOpt = cbStopOpt.isChecked,
+                    alsoRestoreCaptive = cbRestoreCaptive.isChecked
+                ) { res ->
                     if (!isAliveUi()) return@clearAllHyperToolRulesAsync
                     lastSecurityStatus = res.status
                     renderSecuritySummary()
@@ -479,5 +683,7 @@ class NetworkManagerHomeFragment : Fragment() {
         private const val MENU_REFRESH = 2001
         private const val MENU_RESET_RULES = 2003
         private const val SPEED_POLL_INTERVAL_MS = 2_000L
+        private const val TOGGLE_POLL_INTERVAL_MS = 600L
+        private const val TOGGLE_POLL_MAX_ATTEMPTS = 20
     }
 }

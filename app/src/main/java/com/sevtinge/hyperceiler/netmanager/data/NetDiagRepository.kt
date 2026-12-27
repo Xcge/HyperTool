@@ -40,13 +40,25 @@ object NetDiagRepository {
         val timestampMs: Long
     )
 
+    data class StationEntry(
+        val mac: String,
+        val iface: String,
+        val rxBytes: Long = 0L,
+        val txBytes: Long = 0L,
+        val inactiveMs: Long = 0L
+    ) {
+        val totalBytes: Long
+            get() = (rxBytes + txBytes).coerceAtLeast(0L)
+    }
+
     data class DiagBundle(
         val interfaces: List<InterfaceInfo>,
         val neighbors: List<NeighborEntry>,
         val ports: List<ListeningPort>,
         val hotspotIface: String,
         val hotspotGatewayIp: String,
-        val trafficSample: TrafficSample?
+        val trafficSample: TrafficSample?,
+        val stations: List<StationEntry> = emptyList()
     )
 
     fun collectDiagAsync(callback: (DiagBundle) -> Unit) {
@@ -89,6 +101,11 @@ object NetDiagRepository {
             fi
             echo "===DEV==="
             cat /proc/net/dev 2>/dev/null
+            echo "===STATIONS==="
+            AP_IF=$(ip -o -4 addr show 2>/dev/null | awk '${'$'}2 ~ /^(swlan|ap|softap|wlan2|wlan1)/ {sub(/@.*/, "", ${'$'}2); print ${'$'}2; exit}')
+            if [ -n "${'$'}AP_IF" ] && command -v iw >/dev/null 2>&1; then
+                iw dev "${'$'}AP_IF" station dump 2>/dev/null || true
+            fi
         """.trimIndent()
 
         val res = NetRootShell.execSync(cmd)
@@ -96,17 +113,22 @@ object NetDiagRepository {
         val interfaces = parseInterfaces(sections["LINK"].orEmpty(), sections["ADDR"].orEmpty())
         val neighbors = parseNeighbors(sections["NEIGH"].orEmpty())
         val ports = parsePorts(sections["PORTS"].orEmpty())
+        val stations = parseStations(sections["STATIONS"].orEmpty())
 
         val hotspotInfo = detectHotspotInterface(interfaces)
-        val sample = parseTrafficFromProc(sections["DEV"].orEmpty(), hotspotInfo?.name)
+        val resolvedHotspotIface = hotspotInfo?.name.orEmpty().ifBlank {
+            stations.firstOrNull()?.iface.orEmpty()
+        }
+        val sample = parseTrafficFromProc(sections["DEV"].orEmpty(), resolvedHotspotIface.ifBlank { null })
 
         return DiagBundle(
             interfaces = interfaces,
             neighbors = neighbors,
             ports = ports,
-            hotspotIface = hotspotInfo?.name.orEmpty(),
+            hotspotIface = resolvedHotspotIface,
             hotspotGatewayIp = hotspotInfo?.ipv4.orEmpty(),
-            trafficSample = sample
+            trafficSample = sample,
+            stations = stations
         )
     }
 
@@ -201,6 +223,64 @@ object NetDiagRepository {
             list.add(NeighborEntry(ip = ip, iface = iface, mac = mac, state = state))
         }
         return list
+    }
+
+    private fun parseStations(stationOut: String): List<StationEntry> {
+        if (stationOut.isBlank()) return emptyList()
+        val result = mutableListOf<StationEntry>()
+        var curMac = ""
+        var curIface = ""
+        var rxBytes = 0L
+        var txBytes = 0L
+        var inactiveMs = 0L
+
+        fun flush() {
+            if (curMac.isNotEmpty()) {
+                result.add(
+                    StationEntry(
+                        mac = curMac,
+                        iface = curIface,
+                        rxBytes = rxBytes,
+                        txBytes = txBytes,
+                        inactiveMs = inactiveMs
+                    )
+                )
+            }
+        }
+
+        for (raw in stationOut.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("Station ")) {
+                flush()
+                val parts = line.split(Regex("\\s+"))
+                curMac = parts.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+                val onIdx = parts.indexOf("(on")
+                curIface = if (onIdx != -1 && onIdx + 1 < parts.size) {
+                    parts[onIdx + 1].removeSuffix(")")
+                } else {
+                    ""
+                }
+                rxBytes = 0L
+                txBytes = 0L
+                inactiveMs = 0L
+            } else if (curMac.isNotEmpty()) {
+                when {
+                    line.startsWith("rx bytes:") -> {
+                        rxBytes = line.substringAfter("rx bytes:").trim().toLongOrNull() ?: rxBytes
+                    }
+                    line.startsWith("tx bytes:") -> {
+                        txBytes = line.substringAfter("tx bytes:").trim().toLongOrNull() ?: txBytes
+                    }
+                    line.startsWith("inactive time:") -> {
+                        inactiveMs = line.substringAfter("inactive time:").trim()
+                            .substringBefore(" ").toLongOrNull() ?: inactiveMs
+                    }
+                }
+            }
+        }
+        flush()
+        return result
     }
 
     private fun parsePorts(portsOut: String): List<ListeningPort> {

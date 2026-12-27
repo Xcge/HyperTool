@@ -1,5 +1,6 @@
 package com.sevtinge.hyperceiler.netmanager.ui
 
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -25,6 +26,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
 import com.sevtinge.hyperceiler.netmanager.core.NetIsolationManager
+import com.sevtinge.hyperceiler.netmanager.core.NetPolicyManager
 import fan.appcompat.app.AlertDialog
 import fan.appcompat.app.AppCompatActivity
 
@@ -41,6 +43,11 @@ class NetSecurityRulesFragment : Fragment() {
     private var switchApIso: Switch? = null
     private var switchPortGuard: Switch? = null
     private var portsRow: LinearLayout? = null
+    private var switchTtl: Switch? = null
+    private var ttlSummaryTv: TextView? = null
+    private var ttl64Btn: TextView? = null
+    private var ttl65Btn: TextView? = null
+    private var switchCaptive: Switch? = null
     private var rulesToggle: View? = null
     private var rulesToggleHint: TextView? = null
     private var rulesPreview: TextView? = null
@@ -127,6 +134,11 @@ class NetSecurityRulesFragment : Fragment() {
         switchApIso = view.findViewById(R.id.net_sec_switch_ap_iso)
         switchPortGuard = view.findViewById(R.id.net_sec_switch_port_guard)
         portsRow = view.findViewById(R.id.net_sec_ports_row)
+        switchTtl = view.findViewById(R.id.net_sec_switch_ttl)
+        ttlSummaryTv = view.findViewById(R.id.net_sec_ttl_summary)
+        ttl64Btn = view.findViewById(R.id.net_sec_ttl_64)
+        ttl65Btn = view.findViewById(R.id.net_sec_ttl_65)
+        switchCaptive = view.findViewById(R.id.net_sec_switch_captive)
         rulesToggle = view.findViewById(R.id.net_sec_rules_toggle)
         rulesToggleHint = view.findViewById(R.id.net_sec_rules_toggle_hint)
         rulesPreview = view.findViewById(R.id.net_sec_rules_preview)
@@ -154,6 +166,37 @@ class NetSecurityRulesFragment : Fragment() {
             }
         }
 
+        switchTtl?.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingSwitch) return@setOnCheckedChangeListener
+            val ctx = context ?: return@setOnCheckedChangeListener
+            val targetTtl = NetPolicyManager.getSavedTtlValue(ctx)
+            NetPolicyManager.setTtlFixAsync(ctx, isChecked, targetTtl) { res ->
+                if (!isAliveUi()) return@setTtlFixAsync
+                if (!res.supported) {
+                    ttlSummaryTv?.text = "当前内核不支持 TTL 修改"
+                } else {
+                    ttlSummaryTv?.setText(R.string.net_mgr_policy_ttl_summary)
+                }
+                if (!res.ok) {
+                    showToast(res.message)
+                }
+                refreshStatus()
+            }
+        }
+
+        ttl64Btn?.setOnClickListener { selectTtlValue(64) }
+        ttl65Btn?.setOnClickListener { selectTtlValue(65) }
+
+        switchCaptive?.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingSwitch) return@setOnCheckedChangeListener
+            val ctx = context ?: return@setOnCheckedChangeListener
+            NetPolicyManager.setCaptivePortalDisabledAsync(ctx, isChecked) { res ->
+                if (!isAliveUi()) return@setCaptivePortalDisabledAsync
+                if (!res.ok) showToast(res.message)
+                refreshStatus()
+            }
+        }
+
         rulesToggle?.setOnClickListener {
             rulesExpanded = !rulesExpanded
             rulesPreview?.visibility = if (rulesExpanded) View.VISIBLE else View.GONE
@@ -178,10 +221,42 @@ class NetSecurityRulesFragment : Fragment() {
         isUpdatingSwitch = true
         switchApIso?.isChecked = status.apIsolationActive
         switchPortGuard?.isChecked = status.portGuardActive
+        switchTtl?.isChecked = status.ttlEnabled
+        switchCaptive?.isChecked = status.captiveDisabled
         isUpdatingSwitch = false
 
+        renderTtlCapsules(status.ttlValue)
         renderPortChips(status.guardPorts)
         rulesPreview?.text = status.rulesPreview.ifBlank { "暂无生效规则" }
+    }
+
+    private fun selectTtlValue(value: Int) {
+        val ctx = context ?: return
+        val clean = NetPolicyManager.saveTtlValue(ctx, value)
+        renderTtlCapsules(clean)
+        if (currentStatus.ttlEnabled) {
+            NetPolicyManager.setTtlFixAsync(ctx, true, clean) { res ->
+                if (!isAliveUi()) return@setTtlFixAsync
+                showToast(res.message)
+                refreshStatus()
+            }
+        }
+    }
+
+    private fun renderTtlCapsules(selected: Int) {
+        val ctx = context ?: return
+        val is65 = selected == 65
+        if (!is65) {
+            ttl64Btn?.setBackgroundResource(R.drawable.bg_step_btn_primary)
+            ttl64Btn?.setTextColor(Color.WHITE)
+            ttl65Btn?.setBackgroundResource(R.drawable.bg_step_capsule)
+            ttl65Btn?.setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+        } else {
+            ttl64Btn?.setBackgroundResource(R.drawable.bg_step_capsule)
+            ttl64Btn?.setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+            ttl65Btn?.setBackgroundResource(R.drawable.bg_step_btn_primary)
+            ttl65Btn?.setTextColor(Color.WHITE)
+        }
     }
 
     private fun renderPortChips(ports: List<Int>) {
@@ -290,17 +365,27 @@ class NetSecurityRulesFragment : Fragment() {
             isChecked = false
             setTextColor(ctx.getColor(R.color.color_on_surface))
         }
+        val cbRestoreCaptive = CheckBox(ctx).apply {
+            text = "同步恢复 Wi-Fi 连通性探测默认设置"
+            isChecked = false
+            setTextColor(ctx.getColor(R.color.color_on_surface))
+        }
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(cbStopOpt)
+            addView(cbRestoreCaptive)
         }
         AlertDialog.Builder(ctx)
             .setTitle("清理 HyperTool 网络规则")
-            .setMessage("仅清理限速队列与局域网隔离规则，不影响系统默认网络与代理配置。")
+            .setMessage("清理限速队列、局域网隔离、应用断网与 TTL 规则，不影响系统默认网络与代理配置。")
             .setView(box)
             .setPositiveButton("确认清理") { _, _ ->
-                NetIsolationManager.clearAllHyperToolRulesAsync(ctx, cbStopOpt.isChecked) { res ->
+                NetIsolationManager.clearAllHyperToolRulesAsync(
+                    ctx,
+                    alsoStopNetOpt = cbStopOpt.isChecked,
+                    alsoRestoreCaptive = cbRestoreCaptive.isChecked
+                ) { res ->
                     if (!isAliveUi()) return@clearAllHyperToolRulesAsync
                     renderStatus(res.status)
                     showToast(res.message)

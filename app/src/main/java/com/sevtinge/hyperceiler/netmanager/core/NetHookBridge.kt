@@ -25,6 +25,7 @@ object NetHookBridge {
     const val CMD_APPLY_SOFTAP_CONFIG = "APPLY_SOFTAP_CONFIG"
     const val CMD_BLOCK_CLIENT = "BLOCK_CLIENT"
     const val CMD_UNBLOCK_CLIENT = "UNBLOCK_CLIENT"
+    const val CMD_RESET_QUOTA = "RESET_QUOTA"
 
     // PrefsBridge 键名
     const val KEY_BOOT_HOTSPOT_ENABLE = "net_mgr_boot_hotspot_enable"
@@ -41,6 +42,12 @@ object NetHookBridge {
     const val KEY_STATIC_SUBNET_ENABLE = "net_mgr_static_subnet_enable"
     const val KEY_STATIC_SUBNET_CIDR = "net_mgr_static_subnet_cidr"
     const val DEFAULT_STATIC_SUBNET_CIDR = "192.168.43.1/24"
+    const val KEY_QUOTA_ENABLE = "net_mgr_quota_enable"
+    const val KEY_QUOTA_LIMIT_MB = "net_mgr_quota_limit_mb"
+    const val KEY_QUOTA_ACTION = "net_mgr_quota_action"
+    const val DEFAULT_QUOTA_LIMIT_MB = 1024
+    const val QUOTA_ACTION_NOTIFY = "notify_only"
+    const val QUOTA_ACTION_AUTO_STOP = "auto_stop"
 
     private const val CMD_TIMEOUT_MS = 5_500L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,7 +73,14 @@ object NetHookBridge {
         val blockedClients: List<String> = emptyList(),
         val softApConfig: SoftApConfigSnapshot = SoftApConfigSnapshot(),
         val staticSubnetEnabled: Boolean = false,
-        val staticSubnetCidr: String = DEFAULT_STATIC_SUBNET_CIDR
+        val staticSubnetCidr: String = DEFAULT_STATIC_SUBNET_CIDR,
+        val quotaEnabled: Boolean = false,
+        val quotaLimitMb: Int = DEFAULT_QUOTA_LIMIT_MB,
+        val quotaLimitBytes: Long = DEFAULT_QUOTA_LIMIT_MB.toLong() * 1024L * 1024L,
+        val quotaUsedBytes: Long = 0L,
+        val quotaExceeded: Boolean = false,
+        val quotaAction: String = QUOTA_ACTION_NOTIFY,
+        val quotaIface: String = ""
     )
 
     data class CommandResponse(
@@ -104,6 +118,43 @@ object NetHookBridge {
     fun setStaticSubnetCidr(cidr: String) {
         val normalized = normalizeAndValidateStaticSubnet(cidr) ?: return
         PrefsBridge.putByApp(KEY_STATIC_SUBNET_CIDR, normalized)
+    }
+
+    fun isQuotaEnabled(): Boolean = PrefsBridge.getBoolean(KEY_QUOTA_ENABLE, false)
+    fun setQuotaEnabled(enable: Boolean) = PrefsBridge.putByApp(KEY_QUOTA_ENABLE, enable)
+
+    fun getQuotaLimitMb(): Int = PrefsBridge.getInt(KEY_QUOTA_LIMIT_MB, DEFAULT_QUOTA_LIMIT_MB).coerceAtLeast(1)
+    fun setQuotaLimitMb(limitMb: Int) = PrefsBridge.putByApp(KEY_QUOTA_LIMIT_MB, limitMb.coerceIn(1, 1024 * 1024))
+
+    fun getQuotaAction(): String = PrefsBridge.getString(KEY_QUOTA_ACTION, QUOTA_ACTION_NOTIFY)
+        .takeIf { it == QUOTA_ACTION_AUTO_STOP || it == QUOTA_ACTION_NOTIFY } ?: QUOTA_ACTION_NOTIFY
+
+    fun setQuotaAction(action: String) {
+        val clean = if (action == QUOTA_ACTION_AUTO_STOP) QUOTA_ACTION_AUTO_STOP else QUOTA_ACTION_NOTIFY
+        PrefsBridge.putByApp(KEY_QUOTA_ACTION, clean)
+    }
+
+    fun formatQuotaSize(bytes: Long): String {
+        val b = bytes.coerceAtLeast(0L)
+        val gb = 1024.0 * 1024.0 * 1024.0
+        val mb = 1024.0 * 1024.0
+        return when {
+            b >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f GB", b / gb)
+            b >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", b / mb)
+            b >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", b / 1024.0)
+            else -> "$b B"
+        }
+    }
+
+    fun formatQuotaLimitLabel(limitMb: Int): String {
+        val mb = limitMb.coerceAtLeast(1)
+        return if (mb >= 1024 && mb % 1024 == 0) {
+            "${mb / 1024} GB"
+        } else if (mb >= 1024) {
+            String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0)
+        } else {
+            "$mb MB"
+        }
     }
 
     /**
@@ -182,6 +233,10 @@ object NetHookBridge {
     fun unblockClientAsync(context: Context, mac: String, callback: (CommandResponse) -> Unit) {
         val extras = Intent().apply { putExtra("mac", mac) }
         sendCommand(context, CMD_UNBLOCK_CLIENT, extras, callback)
+    }
+
+    fun resetQuotaAsync(context: Context, callback: (CommandResponse) -> Unit) {
+        sendCommand(context, CMD_RESET_QUOTA, null, callback)
     }
 
     private fun sendCommand(
@@ -326,7 +381,14 @@ object NetHookBridge {
             blockedClients = blocked,
             softApConfig = cfg,
             staticSubnetEnabled = obj.optBoolean("staticSubnetEnabled", isStaticSubnetEnabled()),
-            staticSubnetCidr = obj.optString("staticSubnetCidr", getStaticSubnetCidr())
+            staticSubnetCidr = obj.optString("staticSubnetCidr", getStaticSubnetCidr()),
+            quotaEnabled = obj.optBoolean("quotaEnabled", isQuotaEnabled()),
+            quotaLimitMb = obj.optInt("quotaLimitMb", getQuotaLimitMb()),
+            quotaLimitBytes = obj.optLong("quotaLimitBytes", getQuotaLimitMb().toLong() * 1024L * 1024L),
+            quotaUsedBytes = obj.optLong("quotaUsedBytes", 0L),
+            quotaExceeded = obj.optBoolean("quotaExceeded", false),
+            quotaAction = obj.optString("quotaAction", getQuotaAction()),
+            quotaIface = obj.optString("quotaIface", "")
         )
     }
 }

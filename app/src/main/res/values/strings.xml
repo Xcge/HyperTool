@@ -262,8 +262,10 @@
     <string name="net_mgr_entry_hotspot_cfg_summary">Static gateway &amp; boot trigger</string>
     <string name="net_mgr_entry_clients_title">Online Devices &amp; Blocklist</string>
     <string name="net_mgr_entry_clients_summary">Alias, rate limit &amp; access control</string>
+    <string name="net_mgr_entry_app_fw_title">App Network Control</string>
+    <string name="net_mgr_entry_app_fw_summary">Toggle Wi-Fi &amp; mobile data per app</string>
     <string name="net_mgr_entry_security_title">LAN Security</string>
-    <string name="net_mgr_entry_security_summary">Client isolation &amp; port protection</string>
+    <string name="net_mgr_entry_security_summary">Isolation, port guard &amp; system policy</string>
     <string name="net_mgr_entry_net_opt_title">NIC Optimization</string>
     <string name="net_mgr_entry_net_opt_summary">On-demand IRQ &amp; RPS tuning</string>
     <string name="net_mgr_entry_diag_title">Network Diagnostics</string>
@@ -275,6 +277,21 @@
     <string name="net_mgr_sec_port_guard_summary">Block hotspot clients from accessing selected local ports</string>
     <string name="net_mgr_sec_rules_detail">Rule Details</string>
     <string name="net_mgr_sec_clear_all">Reset HyperTool Network Rules</string>
+    <string name="net_mgr_policy_ttl_title">Anti-Tethering Detection</string>
+    <string name="net_mgr_policy_ttl_summary">Fix outgoing mobile data TTL to mask tethering</string>
+    <string name="net_mgr_policy_ttl_value_label">Target TTL</string>
+    <string name="net_mgr_policy_captive_title">Hide Wi-Fi Exclamation</string>
+    <string name="net_mgr_policy_captive_summary">Disable system captive portal connectivity checks</string>
+
+    <string name="net_mgr_quota_home_label">Session Quota</string>
+    <string name="net_mgr_quota_home_exceeded">Quota Reached</string>
+
+    <string name="net_mgr_app_fw_search_hint">Search app name or package</string>
+    <string name="net_mgr_app_fw_filter_all">All</string>
+    <string name="net_mgr_app_fw_filter_restricted">Restricted</string>
+    <string name="net_mgr_app_fw_empty">No matching apps</string>
+    <string name="net_mgr_app_fw_show_system">Show System Apps</string>
+    <string name="net_mgr_app_fw_allow_all">Allow All</string>
 
     <string name="net_mgr_clients_tab_online">Online Devices</string>
     <string name="net_mgr_clients_tab_blocked">Blocklist</string>
@@ -309,5 +326,14 @@
         <item>1</item>
         <item>2</item>
         <item>3</item>
+    </string-array>
+
+    <string-array name="net_mgr_quota_action_entries">
+        <item>Notify only</item>
+        <item>Auto-stop hotspot</item>
+    </string-array>
+    <string-array name="net_mgr_quota_action_values">
+        <item>notify_only</item>
+        <item>auto_stop</item>
     </string-array>
 </resources>

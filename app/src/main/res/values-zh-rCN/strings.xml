@@ -249,8 +249,10 @@
     <string name="net_mgr_entry_hotspot_cfg_summary">固定网段与开机自启策略</string>
     <string name="net_mgr_entry_clients_title">在线设备与黑名单</string>
     <string name="net_mgr_entry_clients_summary">设备备注、单设备限速与黑白名单</string>
+    <string name="net_mgr_entry_app_fw_title">应用联网控制</string>
+    <string name="net_mgr_entry_app_fw_summary">按应用一键开关 Wi-Fi 与移动数据</string>
     <string name="net_mgr_entry_security_title">局域网安全</string>
-    <string name="net_mgr_entry_security_summary">设备互访隔离与本机端口防护</string>
+    <string name="net_mgr_entry_security_summary">设备隔离、端口防护与系统策略</string>
     <string name="net_mgr_entry_net_opt_title">网口性能优化</string>
     <string name="net_mgr_entry_net_opt_summary">按需开启外置网口性能调优</string>
     <string name="net_mgr_entry_diag_title">网卡与端口诊断</string>
@@ -262,6 +264,21 @@
     <string name="net_mgr_sec_port_guard_summary">阻断热点设备访问指定本机端口</string>
     <string name="net_mgr_sec_rules_detail">规则详情</string>
     <string name="net_mgr_sec_clear_all">一键清理 HyperTool 网络规则</string>
+    <string name="net_mgr_policy_ttl_title">防热点共享检测</string>
+    <string name="net_mgr_policy_ttl_summary">统一移动数据出口 TTL 避免被识别为热点</string>
+    <string name="net_mgr_policy_ttl_value_label">目标值</string>
+    <string name="net_mgr_policy_captive_title">消除 Wi-Fi 感叹号</string>
+    <string name="net_mgr_policy_captive_summary">关闭系统网络连通性探测提示</string>
+
+    <string name="net_mgr_quota_home_label">本次流量配额</string>
+    <string name="net_mgr_quota_home_exceeded">已达配额上限</string>
+
+    <string name="net_mgr_app_fw_search_hint">搜索应用名称或包名</string>
+    <string name="net_mgr_app_fw_filter_all">全部</string>
+    <string name="net_mgr_app_fw_filter_restricted">已限制</string>
+    <string name="net_mgr_app_fw_empty">没有匹配的应用</string>
+    <string name="net_mgr_app_fw_show_system">显示系统应用</string>
+    <string name="net_mgr_app_fw_allow_all">全部放行</string>
 
     <string name="net_mgr_clients_tab_online">在线设备</string>
     <string name="net_mgr_clients_tab_blocked">黑名单</string>
@@ -296,5 +313,14 @@
         <item>1</item>
         <item>2</item>
         <item>3</item>
+    </string-array>
+
+    <string-array name="net_mgr_quota_action_entries">
+        <item>仅提示</item>
+        <item>自动关闭热点</item>
+    </string-array>
+    <string-array name="net_mgr_quota_action_values">
+        <item>notify_only</item>
+        <item>auto_stop</item>
     </string-array>
 </resources>

@@ -26,6 +26,10 @@ object NetIsolationManager {
         val guardPorts: List<Int> = DEFAULT_GUARD_PORTS,
         val activeQosSummary: String = "",
         val activeQosCount: Int = 0,
+        val appFwCount: Int = 0,
+        val ttlEnabled: Boolean = false,
+        val ttlValue: Int = NetPolicyManager.DEFAULT_TTL_VALUE,
+        val captiveDisabled: Boolean = false,
         val rulesPreview: String = ""
     )
 
@@ -115,6 +119,7 @@ object NetIsolationManager {
     fun clearAllHyperToolRulesAsync(
         context: Context,
         alsoStopNetOpt: Boolean,
+        alsoRestoreCaptive: Boolean = false,
         callback: (ActionResult) -> Unit
     ) {
         val appCtx = context.applicationContext
@@ -125,18 +130,29 @@ object NetIsolationManager {
                 // 2. 清理隔离专属链 HYPERTOOL_NET_ISO 与 HYPERTOOL_NET_ISO_IN
                 clearIsolationChainSync()
                 clearPortGuardChainSync()
-                // 3. 可选同步停用并还原 netif_cpus
-                var optStoppedNote = ""
+                // 3. 清理应用联网控制链 HYPERTOOL_NET_APP_FW、单设备配额链 HYPERTOOL_NET_QUOTA 与 TTL 链 HYPERTOOL_NET_TTL
+                AppFirewallManager.clearAllSync(appCtx)
+                NetClientQuotaManager.clearAllDeviceQuotaChainsSync()
+                NetPolicyManager.clearTtlChainSync()
+                // 4. 可选恢复 captive_portal_mode 原值
+                val notes = mutableListOf<String>()
+                if (alsoRestoreCaptive) {
+                    if (NetPolicyManager.restoreCaptivePortalSync(appCtx)) {
+                        notes.add("已恢复 Wi-Fi 探测默认设置")
+                    }
+                }
+                // 5. 可选同步停用并还原 netif_cpus
                 if (alsoStopNetOpt) {
                     val optRes = NetOptManager.disableMasterIfRunningSync()
                     if (optRes.ok && optRes.message.isNotBlank()) {
-                        optStoppedNote = "，已停用网口优化"
+                        notes.add("已停用网口优化")
                     }
                 }
+                val suffix = if (notes.isEmpty()) "" else "（${notes.joinToString("，")}）"
                 val status = queryStatusSync(appCtx)
                 ActionResult(
                     ok = true,
-                    message = "已清理 HyperTool 全部网络规则$optStoppedNote",
+                    message = "已清理 HyperTool 全部网络规则$suffix",
                     status = status
                 )
             },
@@ -232,6 +248,9 @@ object NetIsolationManager {
         val iface = NetQosManager.resolveActiveHotspotIfaceSync(null)
         val savedPorts = getSavedGuardPorts(context)
         val qos = NetQosManager.queryStatusSync(context, iface)
+        val fw = AppFirewallManager.queryStatusSync(context)
+        val devQuotaRaw = NetClientQuotaManager.queryQuotaRulesPreviewSync()
+        val policy = NetPolicyManager.queryPolicyStatusSync(context)
 
         val probe = """
             echo "===FWD_JUMP==="
@@ -265,6 +284,15 @@ object NetIsolationManager {
             append(if (isoFwd.isNotEmpty()) isoFwd else "未启用")
             append("\n\n【端口防护链】\n")
             append(if (isoIn.isNotEmpty()) isoIn else "未启用")
+            append("\n\n【应用联网控制链】\n")
+            append(if (fw.rulesRaw.isNotEmpty()) fw.rulesRaw else "未启用")
+            append("\n注：TUN 代理模式下如需完全断网，请同时关闭 Wi-Fi 与移动数据图标。")
+            append("\n\n【单设备流量配额链】\n")
+            append(if (devQuotaRaw.isNotEmpty()) devQuotaRaw else "未启用")
+            append("\n\n【防热点共享检测（TTL）】\n")
+            append(if (policy.ttlRulesRaw.isNotEmpty()) policy.ttlRulesRaw else "未启用")
+            append("\n\n【Wi-Fi 连通性探测】\n")
+            append(if (policy.captiveDisabled) "已关闭（captive_portal_mode=0）" else "系统默认（captive_portal_mode=${policy.captiveCurrentValue}）")
         }
 
         return SecurityStatus(
@@ -274,6 +302,10 @@ object NetIsolationManager {
             guardPorts = savedPorts,
             activeQosSummary = qos.detailSummary,
             activeQosCount = maxOf(qos.activeDownCount, qos.activeUpCount),
+            appFwCount = fw.restrictedCount,
+            ttlEnabled = policy.ttlEnabled,
+            ttlValue = policy.ttlValue,
+            captiveDisabled = policy.captiveDisabled,
             rulesPreview = preview
         )
     }
