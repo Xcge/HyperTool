@@ -1,0 +1,290 @@
+package com.sevtinge.hyperceiler.netmanager.core
+
+import android.app.BroadcastOptions
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import com.sevtinge.hyperceiler.common.utils.PrefsBridge
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * App 与 system_server（NetworkManagerFramework）交互桥接：
+ * - 通过 PrefsBridge 同步开机自启热点策略至远端；
+ * - 通过受控有序广播（com.xc.hypertool.action.NET_MGR_CMD）实时启停热点、直写 SoftApConfiguration、拉黑/解封设备及查询快照。
+ */
+object NetHookBridge {
+
+    const val ACTION_NET_MGR_CMD = "com.xc.hypertool.action.NET_MGR_CMD"
+    const val EXTRA_CMD = "cmd"
+    const val CMD_QUERY_SNAPSHOT = "QUERY_SNAPSHOT"
+    const val CMD_TOGGLE_HOTSPOT = "TOGGLE_HOTSPOT"
+    const val CMD_APPLY_SOFTAP_CONFIG = "APPLY_SOFTAP_CONFIG"
+    const val CMD_BLOCK_CLIENT = "BLOCK_CLIENT"
+    const val CMD_UNBLOCK_CLIENT = "UNBLOCK_CLIENT"
+
+    // PrefsBridge 键名
+    const val KEY_BOOT_HOTSPOT_ENABLE = "net_mgr_boot_hotspot_enable"
+    const val KEY_BOOT_HOTSPOT_MODE = "net_mgr_boot_hotspot_mode"
+    const val KEY_BOOT_HOTSPOT_DELAY_SEC = "net_mgr_boot_hotspot_delay_sec"
+    const val KEY_BOOT_SKIP_WIFI = "net_mgr_boot_skip_wifi"
+    const val KEY_BOOT_SKIP_NO_MOBILE = "net_mgr_boot_skip_no_mobile"
+    const val KEY_BOOT_SKIP_LOW_BATTERY = "net_mgr_boot_skip_low_battery"
+    const val KEY_BFU_AP_SSID = "net_mgr_bfu_ap_ssid"
+    const val KEY_BFU_AP_PASSPHRASE = "net_mgr_bfu_ap_passphrase"
+    const val KEY_BFU_AP_SECURITY_TYPE = "net_mgr_bfu_ap_security_type"
+    const val KEY_BFU_AP_BAND = "net_mgr_bfu_ap_band"
+    const val KEY_BFU_AP_HIDDEN = "net_mgr_bfu_ap_hidden"
+
+    private const val CMD_TIMEOUT_MS = 5_500L
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    data class SoftApConfigSnapshot(
+        val ssid: String = "",
+        val passphrase: String = "",
+        val securityType: Int = 1,
+        val hiddenSsid: Boolean = false,
+        val autoShutdownEnabled: Boolean = true,
+        val band: Int = 3,
+        val maxClients: Int = 10,
+        val apStaConcurrency: Boolean = true
+    )
+
+    data class HookSnapshot(
+        val hookActive: Boolean = false,
+        val apState: Int = 11,
+        val apEnabled: Boolean = false,
+        val lastBootTime: String = "",
+        val lastBootResult: String = "尚未触发",
+        val onlineClients: List<String> = emptyList(),
+        val blockedClients: List<String> = emptyList(),
+        val softApConfig: SoftApConfigSnapshot = SoftApConfigSnapshot()
+    )
+
+    data class CommandResponse(
+        val ok: Boolean,
+        val message: String,
+        val snapshot: HookSnapshot
+    )
+
+    // --- Boot 策略 PrefsBridge 读写 ---
+
+    fun isBootHotspotEnabled(): Boolean = PrefsBridge.getBoolean(KEY_BOOT_HOTSPOT_ENABLE, false)
+    fun setBootHotspotEnabled(enable: Boolean) = PrefsBridge.putByApp(KEY_BOOT_HOTSPOT_ENABLE, enable)
+
+    fun getBootHotspotMode(): String = PrefsBridge.getString(KEY_BOOT_HOTSPOT_MODE, "after_unlock")
+    fun setBootHotspotMode(mode: String) = PrefsBridge.putByApp(KEY_BOOT_HOTSPOT_MODE, mode)
+
+    fun getBootHotspotDelaySec(): Int = PrefsBridge.getInt(KEY_BOOT_HOTSPOT_DELAY_SEC, 15)
+    fun setBootHotspotDelaySec(sec: Int) = PrefsBridge.putByApp(KEY_BOOT_HOTSPOT_DELAY_SEC, sec.coerceIn(0, 120))
+
+    fun isSkipWifi(): Boolean = PrefsBridge.getBoolean(KEY_BOOT_SKIP_WIFI, true)
+    fun setSkipWifi(enable: Boolean) = PrefsBridge.putByApp(KEY_BOOT_SKIP_WIFI, enable)
+
+    fun isSkipNoMobile(): Boolean = PrefsBridge.getBoolean(KEY_BOOT_SKIP_NO_MOBILE, true)
+    fun setSkipNoMobile(enable: Boolean) = PrefsBridge.putByApp(KEY_BOOT_SKIP_NO_MOBILE, enable)
+
+    fun isSkipLowBattery(): Boolean = PrefsBridge.getBoolean(KEY_BOOT_SKIP_LOW_BATTERY, true)
+    fun setSkipLowBattery(enable: Boolean) = PrefsBridge.putByApp(KEY_BOOT_SKIP_LOW_BATTERY, enable)
+
+    // --- system_server 受控指令 ---
+
+    fun querySnapshotAsync(context: Context, callback: (HookSnapshot) -> Unit) {
+        sendCommand(context, CMD_QUERY_SNAPSHOT) { resp ->
+            if (resp.snapshot.hookActive && resp.snapshot.softApConfig.ssid.isNotBlank()) {
+                val cfg = resp.snapshot.softApConfig
+                PrefsBridge.putByApp(KEY_BFU_AP_SSID, cfg.ssid)
+                PrefsBridge.putByApp(KEY_BFU_AP_PASSPHRASE, cfg.passphrase)
+                PrefsBridge.putByApp(KEY_BFU_AP_SECURITY_TYPE, cfg.securityType)
+                PrefsBridge.putByApp(KEY_BFU_AP_BAND, cfg.band)
+                PrefsBridge.putByApp(KEY_BFU_AP_HIDDEN, cfg.hiddenSsid)
+            }
+            callback(resp.snapshot)
+        }
+    }
+
+    fun toggleHotspotAsync(context: Context, enable: Boolean, callback: (CommandResponse) -> Unit) {
+        val extras = Intent().apply { putExtra("enable", enable) }
+        sendCommand(context, CMD_TOGGLE_HOTSPOT, extras, callback)
+    }
+
+    fun applySoftApConfigAsync(
+        context: Context,
+        ssid: String? = null,
+        passphrase: String? = null,
+        hiddenSsid: Boolean? = null,
+        autoShutdownEnabled: Boolean? = null,
+        band: Int? = null,
+        maxClients: Int? = null,
+        apStaConcurrency: Boolean? = null,
+        callback: (CommandResponse) -> Unit
+    ) {
+        val extras = Intent().apply {
+            if (ssid != null) putExtra("ssid", ssid)
+            if (passphrase != null) putExtra("passphrase", passphrase)
+            if (hiddenSsid != null) putExtra("hiddenSsid", hiddenSsid)
+            if (autoShutdownEnabled != null) putExtra("autoShutdownEnabled", autoShutdownEnabled)
+            if (band != null) putExtra("band", band)
+            if (maxClients != null) putExtra("maxClients", maxClients)
+            if (apStaConcurrency != null) putExtra("apStaConcurrency", apStaConcurrency)
+        }
+        sendCommand(context, CMD_APPLY_SOFTAP_CONFIG, extras, callback)
+    }
+
+    fun blockClientAsync(context: Context, mac: String, callback: (CommandResponse) -> Unit) {
+        val extras = Intent().apply { putExtra("mac", mac) }
+        sendCommand(context, CMD_BLOCK_CLIENT, extras, callback)
+    }
+
+    fun unblockClientAsync(context: Context, mac: String, callback: (CommandResponse) -> Unit) {
+        val extras = Intent().apply { putExtra("mac", mac) }
+        sendCommand(context, CMD_UNBLOCK_CLIENT, extras, callback)
+    }
+
+    private fun sendCommand(
+        context: Context,
+        cmd: String,
+        extraCarrier: Intent? = null,
+        callback: (CommandResponse) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        val authToken = PendingIntent.getBroadcast(
+            appCtx,
+            0,
+            Intent("com.xc.hypertool.NET_MGR_AUTH").setPackage(appCtx.packageName),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val intent = Intent(ACTION_NET_MGR_CMD).apply {
+            putExtra(EXTRA_CMD, cmd)
+            putExtra("auth_token", authToken)
+            if (extraCarrier?.extras != null) {
+                putExtras(extraCarrier.extras!!)
+            }
+        }
+
+        val completed = AtomicBoolean(false)
+        val timeoutRunnable = Runnable {
+            if (completed.compareAndSet(false, true)) {
+                callback(
+                    CommandResponse(
+                        ok = false,
+                        message = "系统框架 Hook 未响应，请确认已在 LSPosed 勾选「系统框架」作用域并重启手机",
+                        snapshot = HookSnapshot(hookActive = false)
+                    )
+                )
+            }
+        }
+        mainHandler.postDelayed(timeoutRunnable, CMD_TIMEOUT_MS)
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (!completed.compareAndSet(false, true)) return
+                mainHandler.removeCallbacks(timeoutRunnable)
+                val raw = resultData
+                if (resultCode != 1 || raw.isNullOrBlank()) {
+                    callback(
+                        CommandResponse(
+                            ok = false,
+                            message = "系统框架 Hook 未激活，请确认已勾选「系统框架」作用域并重启手机",
+                            snapshot = HookSnapshot(hookActive = false)
+                        )
+                    )
+                    return
+                }
+                callback(parseResponse(raw))
+            }
+        }
+
+        try {
+            val options = BroadcastOptions.makeBasic()
+                .setShareIdentityEnabled(true)
+                .toBundle()
+            appCtx.sendOrderedBroadcast(
+                intent,
+                null,
+                options,
+                receiver,
+                mainHandler,
+                0,
+                null,
+                null
+            )
+        } catch (t: Throwable) {
+            if (completed.compareAndSet(false, true)) {
+                mainHandler.removeCallbacks(timeoutRunnable)
+                callback(
+                    CommandResponse(
+                        ok = false,
+                        message = "发送指令失败：${t.message ?: t.javaClass.simpleName}",
+                        snapshot = HookSnapshot(hookActive = false)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseResponse(raw: String): CommandResponse {
+        return try {
+            val json = JSONObject(raw)
+            val ok = json.optBoolean("ok", false)
+            val msg = json.optString("message", "")
+            val snapObj = json.optJSONObject("snapshot")
+            val snapshot = parseSnapshot(snapObj)
+            CommandResponse(ok = ok, message = msg, snapshot = snapshot)
+        } catch (t: Throwable) {
+            CommandResponse(
+                ok = false,
+                message = "解析 Hook 回执失败：${t.message}",
+                snapshot = HookSnapshot(hookActive = false)
+            )
+        }
+    }
+
+    private fun parseSnapshot(obj: JSONObject?): HookSnapshot {
+        if (obj == null) return HookSnapshot(hookActive = false)
+        val online = mutableListOf<String>()
+        val onlineArr = obj.optJSONArray("onlineClients")
+        if (onlineArr != null) {
+            for (i in 0 until onlineArr.length()) {
+                val m = onlineArr.optString(i).trim()
+                if (m.isNotEmpty()) online.add(m)
+            }
+        }
+        val blocked = mutableListOf<String>()
+        val blockedArr = obj.optJSONArray("blockedClients")
+        if (blockedArr != null) {
+            for (i in 0 until blockedArr.length()) {
+                val m = blockedArr.optString(i).trim()
+                if (m.isNotEmpty()) blocked.add(m)
+            }
+        }
+        val cfgObj = obj.optJSONObject("softApConfig")
+        val cfg = if (cfgObj != null) {
+            SoftApConfigSnapshot(
+                ssid = cfgObj.optString("ssid", ""),
+                passphrase = cfgObj.optString("passphrase", ""),
+                securityType = cfgObj.optInt("securityType", 1),
+                hiddenSsid = cfgObj.optBoolean("hiddenSsid", false),
+                autoShutdownEnabled = cfgObj.optBoolean("autoShutdownEnabled", true),
+                band = cfgObj.optInt("band", 3),
+                maxClients = cfgObj.optInt("maxClients", 10),
+                apStaConcurrency = cfgObj.optBoolean("apStaConcurrency", true)
+            )
+        } else {
+            SoftApConfigSnapshot()
+        }
+        return HookSnapshot(
+            hookActive = obj.optBoolean("hookActive", false),
+            apState = obj.optInt("apState", 11),
+            apEnabled = obj.optBoolean("apEnabled", false),
+            lastBootTime = obj.optString("lastBootTime", ""),
+            lastBootResult = obj.optString("lastBootResult", "尚未触发"),
+            onlineClients = online,
+            blockedClients = blocked,
+            softApConfig = cfg
+        )
+    }
+}

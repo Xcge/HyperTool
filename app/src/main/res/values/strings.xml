@@ -245,4 +245,60 @@
     <string name="step_modifier_tab_logs">Run Logs</string>
     <string name="step_modifier_tab_records">Write Ledger</string>
     <string name="step_modifier_select_date">Select Date</string>
+
+    <!-- Network Manager -->
+    <string name="network_manager_title">Network Manager</string>
+    <string name="network_manager_summary">Hotspot auto-start, device control &amp; NIC optimization</string>
+    <string name="net_mgr_refresh">Refresh</string>
+    <string name="net_mgr_hotspot_status">Hotspot Status</string>
+    <string name="net_mgr_hotspot_on">Active</string>
+    <string name="net_mgr_hotspot_off">Inactive</string>
+    <string name="net_mgr_btn_start_hotspot">Start Hotspot</string>
+    <string name="net_mgr_btn_stop_hotspot">Stop Hotspot</string>
+    <string name="net_mgr_hook_inactive_hint">System Framework hook is not active yet. Enable HyperTool in LSPosed for System Framework and reboot.</string>
+    <string name="net_mgr_surfing_notice">Surfing Coexistence Mode: No iptables, ip rule, TUN routing or DNS modifications are made.</string>
+
+    <string name="net_mgr_entry_hotspot_cfg_title">Hotspot Auto-Start</string>
+    <string name="net_mgr_entry_hotspot_cfg_summary">Boot trigger, delay &amp; skip conditions</string>
+    <string name="net_mgr_entry_clients_title">Online Devices &amp; Blocklist</string>
+    <string name="net_mgr_entry_clients_summary">View connected clients, kick &amp; block or unblock MACs</string>
+    <string name="net_mgr_entry_net_opt_title">NIC Performance Optimization</string>
+    <string name="net_mgr_entry_net_opt_summary">Bind eth/rndis/usb IRQ &amp; RPS to big cores on demand</string>
+    <string name="net_mgr_entry_diag_title">Interfaces &amp; Listening Ports</string>
+    <string name="net_mgr_entry_diag_summary">Read-only local NIC addresses, ARP neighbors and ss ports</string>
+
+    <string name="net_mgr_clients_tab_online">Online Devices</string>
+    <string name="net_mgr_clients_tab_blocked">Blocklist</string>
+    <string name="net_mgr_clients_empty_online">No connected hotspot devices</string>
+    <string name="net_mgr_clients_empty_blocked">Blocklist is empty</string>
+    <string name="net_mgr_clients_kick_block">Kick &amp; Block</string>
+    <string name="net_mgr_clients_unblock">Unblock</string>
+
+    <string name="net_mgr_opt_title">NIC Performance Optimization</string>
+    <string name="net_mgr_opt_master">Enable NIC Optimization (netif_cpus)</string>
+    <string name="net_mgr_opt_lock_cores">Lock Big Cores (Prevent Sleep)</string>
+    <string name="net_mgr_opt_boot_auto">Auto-Enable on Boot (service.d)</string>
+    <string name="net_mgr_diag_title">Network Diagnostics</string>
+    <string name="net_mgr_diag_tab_ifaces">Interfaces</string>
+    <string name="net_mgr_diag_tab_ports">Listening Ports</string>
+
+    <string-array name="net_mgr_boot_mode_entries">
+        <item>Immediate on boot</item>
+        <item>After first unlock</item>
+    </string-array>
+    <string-array name="net_mgr_boot_mode_values">
+        <item>immediate</item>
+        <item>after_unlock</item>
+    </string-array>
+
+    <string-array name="net_mgr_band_entries">
+        <item>2.4 GHz</item>
+        <item>5 GHz</item>
+        <item>2.4 GHz + 5 GHz (Auto)</item>
+    </string-array>
+    <string-array name="net_mgr_band_values">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
 </resources>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        android:key="cat_boot_hotspot"
+        android:title="开机自动启动热点（system_server Hook）">
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="net_pref_boot_enable"
+            android:persistent="false"
+            android:summary="重启手机后由系统框架自动拉起便携式热点（失败自动退避重试 3 次）"
+            android:title="开启开机自动启动热点" />
+
+        <fan.preference.DropDownPreference
+            android:defaultValue="after_unlock"
+            android:key="net_pref_boot_mode"
+            android:persistent="false"
+            android:title="触发时机"
+            app:entries="@array/net_mgr_boot_mode_entries"
+            app:entryValues="@array/net_mgr_boot_mode_values" />
+
+        <Preference
+            android:key="net_pref_boot_delay"
+            android:persistent="false"
+            android:title="启动延迟（秒）" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="net_pref_skip_wifi"
+            android:persistent="false"
+            android:summary="开机时若已连接 Wi-Fi 则跳过自动开热点"
+            android:title="已连 Wi-Fi 时跳过" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="net_pref_skip_no_mobile"
+            android:persistent="false"
+            android:summary="处于飞行模式或移动数据关闭时跳过"
+            android:title="无移动数据时跳过" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="net_pref_skip_low_battery"
+            android:persistent="false"
+            android:summary="电池电量低于 20% 时跳过自动开热点"
+            android:title="低电量（&lt;20%）时跳过" />
+
+        <Preference
+            android:key="net_pref_boot_last_log"
+            android:persistent="false"
+            android:selectable="false"
+            android:title="最近一次开机触发记录" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

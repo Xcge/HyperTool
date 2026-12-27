@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="44"
+    android:viewportHeight="44">
+
+    <!-- 柔和圆角矩形背景（HyperOS 科技蓝） -->
+    <path
+        android:fillColor="#FF0D84FF"
+        android:pathData="M12,2 L32,2 C37.52,2 42,6.48 42,12 L42,32 C42,37.52 37.52,42 32,42 L12,42 C6.48,42 2,37.52 2,32 L2,12 C2,6.48 6.48,2 12,2 Z" />
+
+    <!-- 外层热点信号弧 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M11.5,19.5 C14.3,16.1 18.0,14.2 22.0,14.2 C26.0,14.2 29.7,16.1 32.5,19.5"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- 中层热点信号弧 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M15.2,23.6 C17.1,21.4 19.4,20.2 22.0,20.2 C24.6,20.2 26.9,21.4 28.8,23.6"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- 中心节点 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M22,25.5 C23.66,25.5 25,26.84 25,28.5 C25,30.16 23.66,31.5 22,31.5 C20.34,31.5 19,30.16 19,28.5 C19,26.84 20.34,25.5 22,25.5 Z" />
+</vector>

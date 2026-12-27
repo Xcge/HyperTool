@@ -232,4 +232,60 @@
     <string name="step_modifier_tab_logs">运行日志</string>
     <string name="step_modifier_tab_records">写入账本</string>
     <string name="step_modifier_select_date">切换日期</string>
+
+    <!-- 网络管理 -->
+    <string name="network_manager_title">网络管理</string>
+    <string name="network_manager_summary">热点开机自启、设备管控与网口优化</string>
+    <string name="net_mgr_refresh">刷新</string>
+    <string name="net_mgr_hotspot_status">热点状态</string>
+    <string name="net_mgr_hotspot_on">已开启</string>
+    <string name="net_mgr_hotspot_off">未开启</string>
+    <string name="net_mgr_btn_start_hotspot">启动热点</string>
+    <string name="net_mgr_btn_stop_hotspot">关闭热点</string>
+    <string name="net_mgr_hook_inactive_hint">系统框架 Hook 未激活：请确认已在 LSPosed 勾选「系统框架」作用域并重启手机。</string>
+    <string name="net_mgr_surfing_notice">Surfing 共存模式：不修改 iptables、ip rule、TUN 路由与 DNS 配置。</string>
+
+    <string name="net_mgr_entry_hotspot_cfg_title">开机自动启动热点</string>
+    <string name="net_mgr_entry_hotspot_cfg_summary">开机触发时机、启动延迟、跳过条件与触发记录</string>
+    <string name="net_mgr_entry_clients_title">在线设备与黑名单</string>
+    <string name="net_mgr_entry_clients_summary">查看已连热点设备，一键踢出拉黑或解除拉黑</string>
+    <string name="net_mgr_entry_net_opt_title">网口性能优化</string>
+    <string name="net_mgr_entry_net_opt_summary">按需绑定 eth/rndis/usb 中断与 RPS 至性能大核</string>
+    <string name="net_mgr_entry_diag_title">网卡与监听端口诊断</string>
+    <string name="net_mgr_entry_diag_summary">本地只读查看网卡 IP、邻居表与本机监听端口</string>
+
+    <string name="net_mgr_clients_tab_online">在线设备</string>
+    <string name="net_mgr_clients_tab_blocked">黑名单</string>
+    <string name="net_mgr_clients_empty_online">当前无在线热点设备</string>
+    <string name="net_mgr_clients_empty_blocked">黑名单为空</string>
+    <string name="net_mgr_clients_kick_block">踢出并拉黑</string>
+    <string name="net_mgr_clients_unblock">解除拉黑</string>
+
+    <string name="net_mgr_opt_title">网口性能优化</string>
+    <string name="net_mgr_opt_master">启用网口性能优化（netif_cpus）</string>
+    <string name="net_mgr_opt_lock_cores">锁核心防休眠（高功耗）</string>
+    <string name="net_mgr_opt_boot_auto">开机自动启用（service.d）</string>
+    <string name="net_mgr_diag_title">网卡与端口诊断</string>
+    <string name="net_mgr_diag_tab_ifaces">网卡接口</string>
+    <string name="net_mgr_diag_tab_ports">监听端口</string>
+
+    <string-array name="net_mgr_boot_mode_entries">
+        <item>开机即开（BOOT_COMPLETED）</item>
+        <item>首次解锁后开（USER_UNLOCKED）</item>
+    </string-array>
+    <string-array name="net_mgr_boot_mode_values">
+        <item>immediate</item>
+        <item>after_unlock</item>
+    </string-array>
+
+    <string-array name="net_mgr_band_entries">
+        <item>仅 2.4 GHz</item>
+        <item>仅 5 GHz</item>
+        <item>2.4 GHz + 5 GHz 自动</item>
+    </string-array>
+    <string-array name="net_mgr_band_values">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
 </resources>

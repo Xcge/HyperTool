@@ -75,6 +75,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.GMSDozeFixF
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.HookEntry;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.LinkTurboToast;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NativeFilePicker;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NetworkManagerFramework;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NoAccessDeviceLogsRequest;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.PstedClipboard;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.QuickScreenshot;
@@ -174,6 +175,7 @@ public class SystemFrameworkV extends BaseLoad {
         initHook(new LinkTurboToast(), PrefsBridge.getBoolean("system_framework_disable_link_turbo_toast"));
         initHook(GMSDozeFixFramework.INSTANCE, PrefsBridge.getBoolean("powerkeeper_gms_doze_fix"));
         initHook(new NativeFilePicker(), PrefsBridge.getBoolean("system_framework_native_file_picker"));
+        initHook(new NetworkManagerFramework(), PrefsBridge.getBoolean("network_manager_hook_enable", true));
 
         if (PrefsBridge.getBoolean("misound_bluetooth")) {
             initHook(new EffectBinderProxy());

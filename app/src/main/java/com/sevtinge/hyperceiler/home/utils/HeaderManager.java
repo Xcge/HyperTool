@@ -79,7 +79,7 @@ public class HeaderManager {
         }
 
         for (Header header : allHeaders) {
-            if (header == null || isCategoryHeader(header) || header.id == R.id.step_modifier) {
+            if (header == null || isCategoryHeader(header) || header.id == R.id.step_modifier || header.id == R.id.network_manager) {
                 continue;
             }
             if (!isHeaderAvailable(context, header)) {
@@ -360,7 +360,7 @@ public class HeaderManager {
         Set<String> scopePackages,
         boolean useScopeSync
     ) {
-        if (isCategoryHeader(header) || header.id == R.id.step_modifier) {
+        if (isCategoryHeader(header) || header.id == R.id.step_modifier || header.id == R.id.network_manager) {
             return true;
         }
 

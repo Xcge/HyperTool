@@ -58,4 +58,11 @@
         android:title="@string/step_modifier_title"
         android:summary="@string/step_modifier_summary"
         android:fragment="com.sevtinge.hyperceiler.stepmodifier.ui.StepModifierHomeFragment" />
+
+    <header
+        android:id="@+id/network_manager"
+        android:icon="@drawable/ic_network_manager"
+        android:title="@string/network_manager_title"
+        android:summary="@string/network_manager_summary"
+        android:fragment="com.sevtinge.hyperceiler.netmanager.ui.NetworkManagerHomeFragment" />
 </preference-headers>

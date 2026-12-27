@@ -74,6 +74,7 @@ import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.GMSDozeFixF
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.HookEntry;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.LinkTurboToast;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NativeFilePicker;
+import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NetworkManagerFramework;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.NoAccessDeviceLogsRequest;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.PstedClipboard;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.QuickScreenshot;
@@ -186,6 +187,9 @@ public class SystemFrameworkB extends BaseLoad {
         initHook(new CleanShareMenu(), PrefsBridge.getBoolean("system_framework_clean_share_menu"));
         initHook(new CleanOpenMenu(), PrefsBridge.getBoolean("system_framework_clean_open_menu"));
         initHook(new CleanProcessTextMenu(), PrefsBridge.getBoolean("system_framework_clean_process_text_menu"));
+
+        // 网络管理（开机自启热点、SoftAp 配置与在线设备管控）
+        initHook(new NetworkManagerFramework(), PrefsBridge.getBoolean("network_manager_hook_enable", true));
 
         if (isPad()) {
             // 小米/红米平板设置相关
