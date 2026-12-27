@@ -160,14 +160,15 @@ object AdbDebugHelper {
     }
 
     /**
-     * 优先取 Wi-Fi (WifiManager / wlan0) IPv4，其次取个人热点 (wlan2/ap/softap/swlan)，
-     * 兼容无 INTERNET 权限场景（回退到 `ip -4 -o addr show`）。
+     * 优先取 Wi-Fi (WifiManager / wlan0) IPv4，其次取个人热点 (wlan2/ap/softap/swlan) 与 USB 共享 (rndis/ncm)，
+     * 兼容无 INTERNET 权限场景（普通 ip 命令与 NetworkInterface 受限时回退到 Root `su -c "ip -4 -o addr show"`）。
      */
     @JvmStatic
     fun getBestLocalIpv4(context: Context): String? {
         getWifiIpv4Fast(context)?.let { return it }
-        getIpv4FromIpCommand()?.let { return it }
-        return getIpv4FromNetworkInterfaces()
+        getIpv4FromIpCommand(useRoot = false)?.let { return it }
+        getIpv4FromNetworkInterfaces()?.let { return it }
+        return getIpv4FromIpCommand(useRoot = true)
     }
 
     @JvmStatic
@@ -179,9 +180,21 @@ object AdbDebugHelper {
             return
         }
         executor.execute {
-            val ip = getIpv4FromIpCommand() ?: getIpv4FromNetworkInterfaces()
+            val ip = getIpv4FromIpCommand(useRoot = false)
+                ?: getIpv4FromNetworkInterfaces()
+                ?: getIpv4FromIpCommand(useRoot = true)
             mainHandler.post { onResult(ip) }
         }
+    }
+
+    private fun isIgnoredInterface(name: String): Boolean {
+        return name == "lo" ||
+            name.startsWith("dummy") ||
+            name.startsWith("tun") ||
+            name.startsWith("rmnet") ||
+            name.startsWith("ccmni") ||
+            name.startsWith("pdp") ||
+            name.startsWith("wwan")
     }
 
     private fun interfacePriority(name: String): Int = when {
@@ -192,21 +205,24 @@ object AdbDebugHelper {
         else -> 10
     }
 
-    private fun getIpv4FromIpCommand(): String? {
+    private fun getIpv4FromIpCommand(useRoot: Boolean): String? {
         var proc: Process? = null
         return try {
-            proc = ProcessBuilder("ip", "-4", "-o", "addr", "show")
-                .redirectErrorStream(true)
-                .start()
+            val pb = if (useRoot) {
+                ProcessBuilder("su", "-c", "ip -4 -o addr show")
+            } else {
+                ProcessBuilder("ip", "-4", "-o", "addr", "show")
+            }
+            proc = pb.redirectErrorStream(true).start()
             val candidates = ArrayList<Pair<Int, String>>()
             BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
-                    // 格式: 23: wlan0    inet 192.168.1.2/24 brd ...
+                    // 格式: 28: wlan2    inet 10.94.143.195/24 brd ...
                     val parts = line.trim().split(Regex("\\s+"))
                     if (parts.size < 4) continue
                     val iface = parts[1].lowercase()
-                    if (iface == "lo" || iface.startsWith("dummy") || iface.startsWith("tun")) continue
+                    if (isIgnoredInterface(iface)) continue
                     val inetIdx = parts.indexOf("inet")
                     if (inetIdx < 0 || inetIdx + 1 >= parts.size) continue
                     val ip = parts[inetIdx + 1].substringBefore('/')
@@ -231,6 +247,7 @@ object AdbDebugHelper {
                 val nif = interfaces.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
                 val name = nif.name.orEmpty().lowercase()
+                if (isIgnoredInterface(name)) continue
                 val priority = interfacePriority(name)
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
