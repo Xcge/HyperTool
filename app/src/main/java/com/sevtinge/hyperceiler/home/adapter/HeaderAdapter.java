@@ -11,32 +11,106 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.collection.LruCache;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.sevtinge.hyperceiler.R;
+import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.home.Header;
 import com.sevtinge.hyperceiler.home.IconTitleLoader;
+import com.sevtinge.hyperceiler.home.SubSettingLauncher;
 import com.sevtinge.hyperceiler.home.base.BasePreferenceFragment;
+import com.sevtinge.hyperceiler.netmanager.ui.NetworkManagerHomeFragment;
+import com.sevtinge.hyperceiler.stepmodifier.ui.StepModifierHomeFragment;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderViewHolder> {
 
+    private static final int VIEW_TYPE_CATEGORY = 0;
+    private static final int VIEW_TYPE_HOOK_ITEM = 1;
+    private static final int VIEW_TYPE_BENTO_TOOLS = 2;
+
+    private record SwitchKeySpec(String key, boolean defaultValue) {}
+
+    /**
+     * 静态常量键表：O(1) 统计 6 个 Hook 模块已开启的 Boolean 开关数，避免任何 XML 解析开销。
+     */
+    private static final Map<Integer, SwitchKeySpec[]> HOOK_SWITCH_SPECS = new HashMap<>();
+
+    static {
+        HOOK_SWITCH_SPECS.put(R.id.system_framework, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_system_framework_freeform_count", false),
+            new SwitchKeySpec("prefs_key_system_framework_disable_freeform_blacklist", false),
+            new SwitchKeySpec("prefs_key_system_framework_freeform_foreground_pin", false),
+            new SwitchKeySpec("prefs_key_system_framework_quick_screenshot", false),
+            new SwitchKeySpec("prefs_key_system_framework_disable_72h_verify", false),
+            new SwitchKeySpec("prefs_key_system_framework_other_disable_gesture_monitor", false),
+            new SwitchKeySpec("prefs_key_system_framework_disable_verify_can_ve_disabled", false),
+            new SwitchKeySpec("prefs_key_system_framework_posted_clipboard", false),
+            new SwitchKeySpec("prefs_key_system_framework_bypass_unknown_sources_restrictions", false),
+            new SwitchKeySpec("prefs_key_system_framework_clean_share_menu", false),
+            new SwitchKeySpec("prefs_key_system_framework_clean_open_menu", false),
+            new SwitchKeySpec("prefs_key_system_framework_clean_process_text_menu", false)
+        });
+        HOOK_SWITCH_SPECS.put(R.id.package_installer, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_miui_package_installer_disable_ad", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_install_risk", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_safe_model_tip", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_disable_icp", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_ui_noise", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_net_risk", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_high_risk_dialog", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_disable_cloud_check", true),
+            new SwitchKeySpec("prefs_key_miui_package_installer_count_checking", false),
+            new SwitchKeySpec("prefs_key_miui_package_installer_update_system_app", false),
+            new SwitchKeySpec("prefs_key_miui_package_installer_upload_appinfo", false)
+        });
+        HOOK_SWITCH_SPECS.put(R.id.security_center, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_security_center_disable_ban", false),
+            new SwitchKeySpec("prefs_key_security_center_app_disable", false),
+            new SwitchKeySpec("prefs_key_security_center_disable_root_check_environment", false),
+            new SwitchKeySpec("prefs_key_security_center_disable_safepay_auto_check", false),
+            new SwitchKeySpec("prefs_key_security_center_score", false),
+            new SwitchKeySpec("prefs_key_security_center_skip_count_down_limit", false),
+            new SwitchKeySpec("prefs_key_security_center_disable_root_check", false),
+            new SwitchKeySpec("prefs_key_security_center_install_intercept", false),
+            new SwitchKeySpec("prefs_key_security_center_adb_install_verify", false)
+        });
+        HOOK_SWITCH_SPECS.put(R.id.powerkeeper, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_various_custom_refresh_rate", false),
+            new SwitchKeySpec("prefs_key_powerkeeper_lock_max_fps", false),
+            new SwitchKeySpec("prefs_key_powerkeeper_disable_get_display_ctrl_code", false)
+        });
+        HOOK_SWITCH_SPECS.put(R.id.updater, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_updater_fuck_vab", false),
+            new SwitchKeySpec("prefs_key_updater_diable_dialog", false)
+        });
+        HOOK_SWITCH_SPECS.put(R.id.joyose, new SwitchKeySpec[]{
+            new SwitchKeySpec("prefs_key_various_disable_cloud_control", false)
+        });
+    }
+
     private final Context mContext;
     private final BasePreferenceFragment mFragment;
-
     private final List<Header> mHeaders;
-
     private final LayoutInflater mInflater;
 
     // 滚动状态：快速滚动时跳过异步图标加载
     private boolean mIsScrolling = false;
+
+    // Bento 双列卡实时摘要状态
+    private String mNetMetaText = "热点未开启";
+    private boolean mNetActive = false;
+    private String mStepMetaText = "— 步";
+    private boolean mStepActive = false;
 
     // Bitmap 缓存，避免每次 bind 都 createBitmap
     private static final LruCache<Integer, Bitmap> sBitmapCache = new LruCache<Integer, Bitmap>(
@@ -55,9 +129,48 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         mInflater = LayoutInflater.from(fragment.getContext());
     }
 
+    public void updateNetworkBento(@NonNull String metaText, boolean active) {
+        if (TextUtils.equals(mNetMetaText, metaText) && mNetActive == active) return;
+        mNetMetaText = metaText;
+        mNetActive = active;
+        int idx = findBentoPosition();
+        if (idx >= 0) {
+            notifyItemChanged(idx);
+        }
+    }
+
+    public void updateStepBento(@NonNull String metaText, boolean active) {
+        if (TextUtils.equals(mStepMetaText, metaText) && mStepActive == active) return;
+        mStepMetaText = metaText;
+        mStepActive = active;
+        int idx = findBentoPosition();
+        if (idx >= 0) {
+            notifyItemChanged(idx);
+        }
+    }
+
+    public int findBentoPosition() {
+        if (mHeaders == null) return -1;
+        for (int i = 0; i < mHeaders.size(); i++) {
+            if (mHeaders.get(i).id == R.id.header_bento_tools) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /**
-     * 绑定到 RecyclerView 时注册滚动监听，快速滚动时暂停图标加载
+     * 仅局部刷新 Hook 条目（用于从子页返回时更新右侧开启项数胶囊，避免全量重建）。
      */
+    public void refreshHookCounters() {
+        if (mHeaders == null) return;
+        for (int i = 0; i < mHeaders.size(); i++) {
+            if (getHeaderType(mHeaders.get(i)) == VIEW_TYPE_HOOK_ITEM) {
+                notifyItemChanged(i);
+            }
+        }
+    }
+
     @Override
     public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
         super.onAttachedToRecyclerView(recyclerView);
@@ -66,7 +179,6 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
                 boolean wasScrolling = mIsScrolling;
                 mIsScrolling = (newState == RecyclerView.SCROLL_STATE_SETTLING);
-                // 停止滚动时只刷新可见范围内的 item，避免全量 notifyDataSetChanged
                 if (wasScrolling && !mIsScrolling) {
                     RecyclerView.LayoutManager lm = rv.getLayoutManager();
                     if (lm instanceof LinearLayoutManager) {
@@ -88,13 +200,15 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
     @NonNull
     @Override
     public HeaderViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = null;
+        View view;
         switch (viewType) {
-            case 0 ->
+            case VIEW_TYPE_CATEGORY ->
                 view = mInflater.inflate(fan.preference.R.layout.miuix_preference_category_layout, parent, false);
-            case 1 -> {
-                view = mInflater.inflate(R.layout.miuix_preference_settings_main_layout, parent, false);
-                setExtraParams(parent, view);
+            case VIEW_TYPE_BENTO_TOOLS ->
+                view = mInflater.inflate(R.layout.item_home_bento_tools, parent, false);
+            default -> {
+                view = mInflater.inflate(R.layout.item_home_hook_single_line, parent, false);
+                setExtraParams(view);
             }
         }
         view.setTag(Integer.valueOf(viewType));
@@ -110,7 +224,7 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         Resources res = mContext.getResources();
         int headerType = getHeaderType(header);
         switch (headerType) {
-            case 0 -> {
+            case VIEW_TYPE_CATEGORY -> {
                 holder.title.setText(header.getTitle(res));
                 if (TextUtils.isEmpty(holder.title.getText())) {
                     holder.title.setVisibility(View.GONE);
@@ -124,28 +238,94 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
                     );
                 }
             }
-            case 1 -> {
+            case VIEW_TYPE_BENTO_TOOLS -> bindBentoTools(holder);
+            case VIEW_TYPE_HOOK_ITEM -> {
                 holder.title.setText(header.getTitle(res));
-                CharSequence summary = header.getSummary(res);
-                if (!TextUtils.isEmpty(summary)) {
-                    holder.summary.setVisibility(View.VISIBLE);
-                    holder.summary.setText(summary);
-                } else {
+                // Hook 行纯单行化：强制隐藏 summary（保留 header.summary 包名供图标加载与作用域同步）
+                if (holder.summary != null) {
                     holder.summary.setVisibility(View.GONE);
                 }
+                bindHookEnabledPill(holder, header);
+                setIcon(holder, header);
+                setEnable(holder);
+                setClick(holder, header, position);
             }
         }
-        setIcon(holder, header);
-        setEnable(holder, header);
-        setClick(holder, header, position);
     }
 
-    private void setExtraParams(ViewGroup parent, View view) {
+    private void bindBentoTools(@NonNull HeaderViewHolder holder) {
+        if (holder.bentoNetMeta != null) {
+            holder.bentoNetMeta.setText(mNetMetaText);
+        }
+        if (holder.bentoNetDot != null) {
+            holder.bentoNetDot.setBackgroundResource(
+                mNetActive ? R.drawable.bg_ht_dot_green : R.drawable.bg_ht_dot_gray
+            );
+        }
+        if (holder.bentoStepMeta != null) {
+            holder.bentoStepMeta.setText(mStepMetaText);
+        }
+        if (holder.bentoStepDot != null) {
+            holder.bentoStepDot.setBackgroundResource(
+                mStepActive ? R.drawable.bg_ht_dot_green : R.drawable.bg_ht_dot_gray
+            );
+        }
+        if (holder.bentoNetCard != null) {
+            holder.bentoNetCard.setOnClickListener(v ->
+                new SubSettingLauncher(mContext)
+                    .setDestination(NetworkManagerHomeFragment.class.getName())
+                    .setTitleRes(R.string.network_manager_title)
+                    .setIsSecondLayerPage(true)
+                    .launch()
+            );
+        }
+        if (holder.bentoStepCard != null) {
+            holder.bentoStepCard.setOnClickListener(v ->
+                new SubSettingLauncher(mContext)
+                    .setDestination(StepModifierHomeFragment.class.getName())
+                    .setTitleRes(R.string.step_modifier_title)
+                    .setIsSecondLayerPage(true)
+                    .launch()
+            );
+        }
+    }
+
+    private void bindHookEnabledPill(@NonNull HeaderViewHolder holder, @NonNull Header header) {
+        if (holder.value == null) return;
+        int count = countEnabledSwitches((int) header.id);
+        if (count > 0) {
+            holder.value.setVisibility(View.VISIBLE);
+            holder.value.setText(count + " 项");
+        } else {
+            holder.value.setVisibility(View.GONE);
+        }
+    }
+
+    private static int countEnabledSwitches(int headerId) {
+        SwitchKeySpec[] specs = HOOK_SWITCH_SPECS.get(headerId);
+        if (specs == null) return 0;
+        int count = 0;
+        for (SwitchKeySpec spec : specs) {
+            if (PrefsBridge.getBoolean(spec.key(), spec.defaultValue())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void setExtraParams(View view) {
         View arrowRight = view.findViewById(R.id.arrow_right);
         if (arrowRight != null) {
             arrowRight.setVisibility(View.VISIBLE);
         }
-        view.setForeground(view.getContext().getTheme().obtainStyledAttributes(new int[]{fan.appcompat.R.attr.cardGroupItemForegroundEffect}).getDrawable(0));
+        var ta = view.getContext().getTheme().obtainStyledAttributes(
+            new int[]{fan.appcompat.R.attr.cardGroupItemForegroundEffect}
+        );
+        try {
+            view.setForeground(ta.getDrawable(0));
+        } finally {
+            ta.recycle();
+        }
     }
 
     public void setIcon(HeaderViewHolder holder, Header header) {
@@ -155,9 +335,8 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
 
         if (header.iconRes != 0) {
             iconView.setVisibility(View.VISIBLE);
-            iconView.setScaleType(ImageView.ScaleType.FIT_XY);
+            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
-            // 先尝试从缓存获取已缩放的 Bitmap
             int headerIconSize = iconView.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
             Bitmap cached = sBitmapCache.get(header.iconRes);
             if (cached != null) {
@@ -170,22 +349,15 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
                     iconView.setImageBitmap(bitmap);
                 }
             }
-
-            // 异步加载真实应用图标（不先设资源图标，直接覆盖）
             setIconAndTitle(holder, header);
         } else {
             iconView.setVisibility(View.INVISIBLE);
         }
     }
 
-    private void setEnable(HeaderViewHolder holder, Header header) {
-        if (holder != null) {
-            if (holder.title != null) {
-                holder.title.setEnabled(true);
-            }
-            if (holder.summary != null) {
-                holder.summary.setEnabled(true);
-            }
+    private void setEnable(HeaderViewHolder holder) {
+        if (holder != null && holder.title != null) {
+            holder.title.setEnabled(true);
         }
     }
 
@@ -203,15 +375,13 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
 
     @Override
     public long getItemId(int position) {
-        return mHeaders.get(position).hashCode();
+        Header h = mHeaders.get(position);
+        return h.id != 0 ? h.id : h.hashCode();
     }
 
     @Override
     public int getItemCount() {
-        if (mHeaders != null) {
-            return mHeaders.size();
-        }
-        return 0;
+        return mHeaders != null ? mHeaders.size() : 0;
     }
 
     @Override
@@ -224,10 +394,13 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
     }
 
     private int getHeaderType(Header header) {
-        if (header.fragment == null && header.intent == null) {
-            return 0;
+        if (header.id == R.id.header_bento_tools) {
+            return VIEW_TYPE_BENTO_TOOLS;
         }
-        return 1;
+        if (header.fragment == null && header.intent == null) {
+            return VIEW_TYPE_CATEGORY;
+        }
+        return VIEW_TYPE_HOOK_ITEM;
     }
 
     public void updateHeaderViewInfo() {}
@@ -240,33 +413,42 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
 
     public void stop() {}
 
-    public class HeaderViewHolder extends RecyclerView.ViewHolder {
+    public static class HeaderViewHolder extends RecyclerView.ViewHolder {
 
-        public ImageView icon;
-        public TextView title;
-        public TextView summary;
-        public TextView value;
-        public ImageView arrowRight;
+        @Nullable public ImageView icon;
+        @Nullable public TextView title;
+        @Nullable public TextView summary;
+        @Nullable public TextView value;
+        @Nullable public ImageView arrowRight;
+
+        @Nullable public View bentoRoot;
+        @Nullable public View bentoNetCard;
+        @Nullable public View bentoStepCard;
+        @Nullable public View bentoNetDot;
+        @Nullable public TextView bentoNetMeta;
+        @Nullable public View bentoStepDot;
+        @Nullable public TextView bentoStepMeta;
 
         public HeaderViewHolder(@NonNull View itemView) {
             super(itemView);
             int viewType = (Integer) itemView.getTag();
             switch (viewType) {
-                case 0 -> title = itemView.findViewById(android.R.id.title);
-                case 1 -> {
+                case VIEW_TYPE_CATEGORY -> title = itemView.findViewById(android.R.id.title);
+                case VIEW_TYPE_BENTO_TOOLS -> {
+                    bentoRoot = itemView.findViewById(R.id.bento_root_container);
+                    bentoNetCard = itemView.findViewById(R.id.bento_card_network);
+                    bentoStepCard = itemView.findViewById(R.id.bento_card_step);
+                    bentoNetDot = itemView.findViewById(R.id.bento_net_dot);
+                    bentoNetMeta = itemView.findViewById(R.id.bento_net_meta);
+                    bentoStepDot = itemView.findViewById(R.id.bento_step_dot);
+                    bentoStepMeta = itemView.findViewById(R.id.bento_step_meta);
+                }
+                case VIEW_TYPE_HOOK_ITEM -> {
                     arrowRight = itemView.findViewById(R.id.arrow_right);
-                    if (arrowRight != null) {
-                        arrowRight.setVisibility(View.VISIBLE);
-                    }
                     icon = itemView.findViewById(android.R.id.icon);
                     title = itemView.findViewById(android.R.id.title);
                     summary = itemView.findViewById(android.R.id.summary);
-                    value = itemView.findViewById(fan.preference.R.id.text_right);
-                    if (icon != null && icon.getParent() != null) {
-                        LinearLayout parent = (LinearLayout) icon.getParent();
-                        icon.setMaxHeight(icon.getContext().getResources().getDimensionPixelSize(R.dimen.header_icon_size));
-                        parent.setMinimumWidth(0);
-                    }
+                    value = itemView.findViewById(R.id.hook_enabled_pill);
                 }
             }
         }
@@ -274,17 +456,15 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
 
     private void setIconAndTitle(HeaderViewHolder holder, Header header) {
         long id = header.id;
-        if (holder == null || id == R.id.various || id == R.id.step_modifier || id == R.id.network_manager || TextUtils.isEmpty(header.summary)) return;
-        // 快速滚动时跳过异步图标加载，停止后会通过 notifyDataSetChanged 重新 bind
+        if (holder == null || id == R.id.various || id == R.id.step_modifier || id == R.id.network_manager
+            || id == R.id.header_bento_tools || TextUtils.isEmpty(header.summary)) return;
         if (mIsScrolling) return;
         String packageName = header.summary.toString();
         int headerIconSize = mContext.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
-        // 精准更新 UI
         IconTitleLoader.load(mContext, packageName, headerIconSize, (info) -> {
-            // 检查 ViewHolder 是否已被复用
-            if (holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
+            if (holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION && holder.icon != null) {
                 holder.icon.setImageDrawable(info.icon());
-                if (id != R.id.system_framework) {
+                if (id != R.id.system_framework && holder.title != null) {
                     holder.title.setText(info.label());
                 }
             }

@@ -10,7 +10,6 @@
             android:defaultValue="false"
             android:key="net_pref_static_subnet_enable"
             android:persistent="false"
-            android:summary="避免重启热点后网关 IP 随机变化"
             android:title="固定热点网关 IP" />
 
         <Preference
@@ -21,13 +20,12 @@
 
     <PreferenceCategory
         android:key="cat_boot_hotspot"
-        android:title="开机自动启动">
+        android:title="开机自启策略">
 
         <SwitchPreference
             android:defaultValue="false"
             android:key="net_pref_boot_enable"
             android:persistent="false"
-            android:summary="开机后自动开启便携式热点"
             android:title="开机自动启动热点" />
 
         <fan.preference.DropDownPreference
@@ -43,32 +41,34 @@
             android:persistent="false"
             android:title="启动延迟" />
 
+        <Preference
+            android:key="net_pref_boot_last_log"
+            android:persistent="false"
+            android:selectable="false"
+            android:title="最近触发记录" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="cat_skip_conditions"
+        android:title="智能跳过条件">
+
         <SwitchPreference
             android:defaultValue="true"
             android:key="net_pref_skip_wifi"
             android:persistent="false"
-            android:summary="已连 Wi-Fi 时不启动热点"
             android:title="已连 Wi-Fi 时跳过" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="net_pref_skip_no_mobile"
             android:persistent="false"
-            android:summary="飞行模式或无移动数据时跳过"
             android:title="无移动数据时跳过" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="net_pref_skip_low_battery"
             android:persistent="false"
-            android:summary="电量低于 20% 时跳过"
             android:title="低电量时跳过" />
-
-        <Preference
-            android:key="net_pref_boot_last_log"
-            android:persistent="false"
-            android:selectable="false"
-            android:title="最近触发记录" />
     </PreferenceCategory>
 
 </PreferenceScreen>

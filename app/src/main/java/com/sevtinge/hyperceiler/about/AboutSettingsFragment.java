@@ -32,6 +32,7 @@ import com.sevtinge.hyperceiler.about.widget.VersionNameCard;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.PermissionUtils;
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog;
 import com.sevtinge.hyperceiler.home.widget.SwitchManager;
 import com.sevtinge.hyperceiler.home.widget.SwitchView;
 import com.sevtinge.hyperceiler.ui.HomePageActivity;
@@ -114,8 +115,9 @@ public class AboutSettingsFragment extends BasePreferenceFragment
             //mVersionNameCardView = mRootView.findViewById(R.id.version_name_card_view);
             mDeviceInfoCardView = mRootView.findViewById(R.id.device_info_card_view);
 
-            // HyperTool: 开源致谢卡片，点击跳转原项目 GitHub
+            // HyperTool: 开源致谢卡片，点击跳转原项目 GitHub；功能帮助入口卡片
             setupThanksCard(mRootView);
+            setupHelpCard(mRootView);
 
             //noteLyout = view.findViewById(R.id.disclaimer);
             scrollView = mRootView.findViewById(R.id.scrollview);
@@ -184,9 +186,19 @@ public class AboutSettingsFragment extends BasePreferenceFragment
                         h += dp2px(4);
                     }
 
-                    if (h >= 700) {
-                        ViewGroup.LayoutParams params = mVersionCardClickView.getLayoutParams();
-                        params.height = h;
+                    // HyperTool: 基于 VersionCard 内版本号真实底边动态留出 ≥28dp 呼吸留白，既紧凑又绝不压住版本号
+                    View versionLayout = mVersionCardView != null
+                        ? mVersionCardView.findViewById(R.id.version_layout)
+                        : null;
+                    int versionBottom = (versionLayout != null && versionLayout.getBottom() > 0)
+                        ? versionLayout.getBottom()
+                        : dp2px(260);
+                    int minSafeHeight = versionBottom + dp2px(28);
+                    int maxCompactHeight = Math.max(minSafeHeight, dp2px(292));
+                    int targetHeight = Math.max(minSafeHeight, Math.min(h, maxCompactHeight));
+                    ViewGroup.LayoutParams params = mVersionCardClickView.getLayoutParams();
+                    if (params.height != targetHeight) {
+                        params.height = targetHeight;
                         mVersionCardClickView.setLayoutParams(params);
                     }
                 });
@@ -247,6 +259,23 @@ public class AboutSettingsFragment extends BasePreferenceFragment
         };
         if (link != null) link.setOnClickListener(openGithub);
         if (card != null) card.setOnClickListener(openGithub);
+    }
+
+    // HyperTool: 功能帮助与说明入口卡片
+    private void setupHelpCard(View root) {
+        View helpCard = root.findViewById(R.id.about_help_card);
+        TextView countPill = root.findViewById(R.id.about_help_count_pill);
+        if (countPill != null) {
+            countPill.setText(FeatureHelpCatalog.INSTANCE.getITEMS().size() + " 项");
+        }
+        if (helpCard != null) {
+            helpCard.setOnClickListener(v -> {
+                Context ctx = getSafeContext();
+                if (ctx != null) {
+                    FeatureHelpCatalog.INSTANCE.openHelpCenter(ctx, null);
+                }
+            });
+        }
     }
 
     @Override

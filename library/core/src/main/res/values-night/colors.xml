@@ -58,4 +58,32 @@
     <color name="headtip_tip_text_color">#FF87BEFF</color>
     <color name="headtip_warn_color">#FF310808</color>
     <color name="headtip_warn_text_color">#FFF72727</color>
+
+    <!-- HyperTool 方案 A 语义色板（深色） -->
+    <color name="ht_page_bg">#FF000000</color>
+    <color name="ht_card_bg">#FF1C1F26</color>
+    <color name="ht_card_stroke">#14FFFFFF</color>
+    <color name="ht_card_pressed">#FF252A33</color>
+    <color name="ht_input_bg">#FF252932</color>
+    <color name="ht_divider">#14FFFFFF</color>
+    <color name="ht_pill_bg">#2E0D84FF</color>
+    <color name="ht_pill_text">#FF68B2FF</color>
+    <color name="ht_risk_bg">#24F59E0B</color>
+    <color name="ht_risk_text">#FFFBBF24</color>
+    <color name="ht_status_green">#FF4ADE80</color>
+    <color name="ht_status_green_bg">#264ADE80</color>
+    <color name="ht_status_gray">#FF9CA3AF</color>
+    <color name="ht_status_red">#FFF87171</color>
+    <color name="ht_icon_blue_bg">#2E0D84FF</color>
+    <color name="ht_icon_blue_fg">#FF60A5FA</color>
+    <color name="ht_icon_green_bg">#2922C55E</color>
+    <color name="ht_icon_green_fg">#FF4ADE80</color>
+    <color name="ht_icon_amber_bg">#29F59E0B</color>
+    <color name="ht_icon_amber_fg">#FFFBBF24</color>
+    <color name="ht_icon_purple_bg">#2E8B5CF6</color>
+    <color name="ht_icon_purple_fg">#FFA78BFA</color>
+    <color name="ht_icon_teal_bg">#2914B8A6</color>
+    <color name="ht_icon_teal_fg">#FF2DD4BF</color>
+    <color name="ht_icon_slate_bg">#2E94A3B8</color>
+    <color name="ht_icon_slate_fg">#FF94A3B8</color>
 </resources>

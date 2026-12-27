@@ -10,7 +10,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.MenuProvider
@@ -20,8 +19,11 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
+import com.sevtinge.hyperceiler.help.FeatureHelpBridge
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.netmanager.core.NetOptManager
 import fan.appcompat.app.AppCompatActivity
+import fan.slidingwidget.widget.SlidingButton
 
 /**
  * 网口性能优化控制页（去 KSU 化按需版）：
@@ -34,9 +36,9 @@ class NetOptFragment : Fragment() {
     private var statusCapsule: TextView? = null
     private var clusterInfoTv: TextView? = null
     private var irqInfoTv: TextView? = null
-    private var switchMaster: Switch? = null
-    private var switchLockCores: Switch? = null
-    private var switchBootAuto: Switch? = null
+    private var switchMaster: SlidingButton? = null
+    private var switchLockCores: SlidingButton? = null
+    private var switchBootAuto: SlidingButton? = null
     private var usbContainer: LinearLayout? = null
 
     private var isUpdatingUi = false
@@ -66,6 +68,10 @@ class NetOptFragment : Fragment() {
         switchBootAuto = view.findViewById(R.id.net_opt_switch_boot_auto)
         usbContainer = view.findViewById(R.id.net_opt_usb_container)
 
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_opt_row_master), "net_opt_master")
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_opt_row_lock_cores), "net_opt_lock_cores")
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_opt_row_boot_auto), "net_opt_boot_auto")
+
         applySafeInsets(view)
         bindListeners()
         refreshStatus()
@@ -75,6 +81,9 @@ class NetOptFragment : Fragment() {
         requireActivity().addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, MENU_HELP, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, R.string.net_mgr_refresh)
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 }
@@ -83,6 +92,10 @@ class NetOptFragment : Fragment() {
                     return when (menuItem.itemId) {
                         android.R.id.home -> {
                             activity?.onBackPressedDispatcher?.onBackPressed()
+                            true
+                        }
+                        MENU_HELP -> {
+                            context?.let { FeatureHelpCatalog.openHelpCenter(it, "网络管理") }
                             true
                         }
                         MENU_REFRESH -> {
@@ -103,7 +116,7 @@ class NetOptFragment : Fragment() {
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0)
+            val top = contentInset?.top ?: 0
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0)
             v.setPadding(sysBars.left, top, sysBars.right, bottom)
             insets
@@ -163,7 +176,7 @@ class NetOptFragment : Fragment() {
             statusCapsule?.text = "无 Root"
             statusCapsule?.setTextColor(Color.parseColor("#FFE05A47"))
             clusterInfoTv?.text = status.error.ifBlank { "需要授予 Root 权限" }
-            irqInfoTv?.text = "msm_irqbalance：—"
+            irqInfoTv?.text = "中断均衡：—"
             switchMaster?.isChecked = false
             switchLockCores?.isChecked = status.lockCoresEnabled
             switchBootAuto?.isChecked = false
@@ -182,9 +195,9 @@ class NetOptFragment : Fragment() {
 
         clusterInfoTv?.text = "CPU 调频簇：${status.cpuClusterInfo}"
         irqInfoTv?.text = if (status.irqbalanceStopped) {
-            "msm_irqbalance：已暂停（避免覆盖绑核）"
+            "中断均衡：已暂停"
         } else {
-            "msm_irqbalance：运行中（系统默认）"
+            "中断均衡：运行中"
         }
 
         switchMaster?.isChecked = status.running
@@ -200,7 +213,7 @@ class NetOptFragment : Fragment() {
         val ctx = requireContext()
         if (list.isEmpty()) {
             val emptyTv = TextView(ctx).apply {
-                text = "当前未检测到活跃的 eth* / rndis* / usb* 网口（接入 USB 共享或 USB 网卡后刷新查看）"
+                text = "暂未检测到活跃的 USB 或以太网接口，接入后刷新查看"
                 textSize = 12f
                 setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
             }
@@ -252,6 +265,7 @@ class NetOptFragment : Fragment() {
     }
 
     companion object {
+        private const val MENU_HELP = 2006
         private const val MENU_REFRESH = 2003
     }
 }

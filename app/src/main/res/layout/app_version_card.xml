@@ -8,7 +8,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_centerHorizontal="true"
-        android:layout_marginTop="@dimen/app_logo_margin_top"
+        android:layout_marginTop="74dp"
         android:gravity="center"
         android:orientation="vertical">
 
@@ -22,7 +22,7 @@
             android:id="@+id/app_text_logo_view"
             android:layout_width="@dimen/app_logo_width"
             android:layout_height="@dimen/app_logo_height"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:scaleType="fitXY" />
 
     </LinearLayout>
@@ -33,7 +33,7 @@
         android:layout_height="wrap_content"
         android:layout_below="@id/app_logo"
         android:layout_centerHorizontal="true"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="12dp"
         android:orientation="vertical">
 
         <TextView

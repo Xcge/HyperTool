@@ -184,11 +184,11 @@ class HotspotClientsFragment : Fragment() {
     private fun applySafeInsets(view: View) {
         val root = rootView ?: return
         val dp16 = dp(16)
-        val dp12 = dp(12)
+        val dp6 = dp(6)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0) + dp12
+            val top = (contentInset?.top ?: 0) + dp6
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0) + dp16
             v.setPadding(dp16 + sysBars.left, top, dp16 + sysBars.right, bottom)
             insets

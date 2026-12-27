@@ -45,12 +45,12 @@
         <item name="android:actionModeBackground">@color/miuix_appcompat_transparent</item>
         <item name="windowActionBarOverlay">true</item>
 
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant_light</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="actionBarBackground">@color/miuix_design_default_color_surface_variant_light</item>
+        <item name="actionBarBackground">@color/ht_page_bg</item>
         <item name="actionbarSearchMaskColor">#20000000</item>
         <item name="bgBlurOptions">actionBar|splitActionBar</item>
-        <item name="miuixColorPrimary">@color/miuix_design_default_color_surface_variant_light</item>
+        <item name="miuixColorPrimary">@color/ht_page_bg</item>
         <item name="responsiveActionMenuViewStyle">@style/Widget.ResponsiveActionMenuView.Light</item>
 
         <item name="textColorDialogListItem">@color/miuix_appcompat_dialog_list_text_light</item>
@@ -77,7 +77,8 @@
     <style name="Theme.Navigator.ContentChild" parent="Theme.AppCompat.DayNight.ContentChild">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant_light</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
+        <item name="preferenceCardPageBackground">@color/ht_page_bg</item>
 
         <item name="contentAutoFitSystemWindow">false</item>
         <item name="windowExtraPaddingHorizontalEnable">true</item>
@@ -145,7 +146,11 @@
 
     <style name="HomePageTheme" parent="@style/Theme.AppCompat.DayNight.Navigator">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/miuix_default_color_surface_low_light</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_light_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_light_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_light_primary_default</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -197,7 +202,12 @@
 
     <style name="ContentTheme" parent="@style/Theme.AppCompat.DayNight">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/miuix_default_color_surface_low_light</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
+        <item name="preferenceCardPageBackground">@color/ht_page_bg</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_light_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_light_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_light_primary_default</item>
         <item name="android:actionBarStyle">@style/ActionBar.ShowTitle</item>
         <!--<item name="android:navigationBarColor">@color/navigation_bar_color</item>-->
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>

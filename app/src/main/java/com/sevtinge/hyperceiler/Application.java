@@ -28,6 +28,7 @@ import androidx.annotation.NonNull;
 
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog;
 import com.sevtinge.hyperceiler.home.banner.HomePageBannerManager;
 import com.sevtinge.hyperceiler.home.safemode.AppCrashStore;
 import com.sevtinge.hyperceiler.home.task.AppInitializer;
@@ -69,6 +70,7 @@ public class Application extends fan.app.Application
         syncHookAvailabilityIfUnlocked();
         // 同步到 PrefsBridge，确保远端 LSPosed 偏好与本地总闸一致
         PrefsBridge.putByApp("allow_hook", OobeUtils.isProvisioned(this));
+        FeatureHelpCatalog.INSTANCE.installBridge();
         FrameworkStatusManager.init();
 
         // A preferences Provider query can cold-start the app without opening its UI.

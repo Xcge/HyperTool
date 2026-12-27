@@ -15,7 +15,6 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.MenuProvider
@@ -25,10 +24,13 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
+import com.sevtinge.hyperceiler.help.FeatureHelpBridge
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.netmanager.core.NetIsolationManager
 import com.sevtinge.hyperceiler.netmanager.core.NetPolicyManager
 import fan.appcompat.app.AlertDialog
 import fan.appcompat.app.AppCompatActivity
+import fan.slidingwidget.widget.SlidingButton
 
 /**
  * 局域网安全子页：
@@ -40,14 +42,15 @@ import fan.appcompat.app.AppCompatActivity
 class NetSecurityRulesFragment : Fragment() {
 
     private var scrollView: NestedScrollView? = null
-    private var switchApIso: Switch? = null
-    private var switchPortGuard: Switch? = null
+    private var switchApIso: SlidingButton? = null
+    private var switchPortGuard: SlidingButton? = null
     private var portsRow: LinearLayout? = null
-    private var switchTtl: Switch? = null
+    private var switchTtl: SlidingButton? = null
     private var ttlSummaryTv: TextView? = null
+    private var ttlValueRow: View? = null
     private var ttl64Btn: TextView? = null
     private var ttl65Btn: TextView? = null
-    private var switchCaptive: Switch? = null
+    private var switchCaptive: SlidingButton? = null
     private var rulesToggle: View? = null
     private var rulesToggleHint: TextView? = null
     private var rulesPreview: TextView? = null
@@ -82,6 +85,9 @@ class NetSecurityRulesFragment : Fragment() {
         requireActivity().addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, MENU_HELP, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, R.string.net_mgr_refresh)
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 }
@@ -90,6 +96,10 @@ class NetSecurityRulesFragment : Fragment() {
                     return when (menuItem.itemId) {
                         android.R.id.home -> {
                             activity?.onBackPressedDispatcher?.onBackPressed()
+                            true
+                        }
+                        MENU_HELP -> {
+                            context?.let { FeatureHelpCatalog.openHelpCenter(it, "网络管理") }
                             true
                         }
                         MENU_REFRESH -> {
@@ -110,7 +120,7 @@ class NetSecurityRulesFragment : Fragment() {
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0)
+            val top = contentInset?.top ?: 0
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0)
             v.setPadding(sysBars.left, top, sysBars.right, bottom)
             insets
@@ -136,6 +146,7 @@ class NetSecurityRulesFragment : Fragment() {
         portsRow = view.findViewById(R.id.net_sec_ports_row)
         switchTtl = view.findViewById(R.id.net_sec_switch_ttl)
         ttlSummaryTv = view.findViewById(R.id.net_sec_ttl_summary)
+        ttlValueRow = view.findViewById(R.id.net_sec_ttl_value_row)
         ttl64Btn = view.findViewById(R.id.net_sec_ttl_64)
         ttl65Btn = view.findViewById(R.id.net_sec_ttl_65)
         switchCaptive = view.findViewById(R.id.net_sec_switch_captive)
@@ -143,6 +154,11 @@ class NetSecurityRulesFragment : Fragment() {
         rulesToggleHint = view.findViewById(R.id.net_sec_rules_toggle_hint)
         rulesPreview = view.findViewById(R.id.net_sec_rules_preview)
         btnClearAll = view.findViewById(R.id.net_sec_btn_clear_all)
+
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_sec_row_ap_iso), "net_sec_ap_iso")
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_sec_row_port_guard), "net_sec_port_guard")
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_sec_row_ttl), "net_sec_ttl")
+        FeatureHelpBridge.attachViewLongPressHelp(view.findViewById(R.id.net_sec_row_captive), "net_sec_captive")
     }
 
     private fun bindActions() {
@@ -174,8 +190,9 @@ class NetSecurityRulesFragment : Fragment() {
                 if (!isAliveUi()) return@setTtlFixAsync
                 if (!res.supported) {
                     ttlSummaryTv?.text = "当前内核不支持 TTL 修改"
+                    ttlSummaryTv?.visibility = View.VISIBLE
                 } else {
-                    ttlSummaryTv?.setText(R.string.net_mgr_policy_ttl_summary)
+                    ttlSummaryTv?.visibility = View.GONE
                 }
                 if (!res.ok) {
                     showToast(res.message)
@@ -225,6 +242,7 @@ class NetSecurityRulesFragment : Fragment() {
         switchCaptive?.isChecked = status.captiveDisabled
         isUpdatingSwitch = false
 
+        ttlValueRow?.visibility = if (status.ttlEnabled) View.VISIBLE else View.GONE
         renderTtlCapsules(status.ttlValue)
         renderPortChips(status.guardPorts)
         rulesPreview?.text = status.rulesPreview.ifBlank { "暂无生效规则" }
@@ -402,6 +420,7 @@ class NetSecurityRulesFragment : Fragment() {
     }
 
     companion object {
+        private const val MENU_HELP = 2005
         private const val MENU_REFRESH = 2004
     }
 }

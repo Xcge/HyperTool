@@ -22,6 +22,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.home.SubSettingLauncher
 import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge
 import com.sevtinge.hyperceiler.netmanager.core.NetIsolationManager
@@ -65,6 +66,7 @@ class NetworkManagerHomeFragment : Fragment() {
     private var entryAppFwSummary: TextView? = null
     private var entrySecuritySummary: TextView? = null
     private var entryNetOptSummary: TextView? = null
+    private var entryDiagSummary: TextView? = null
 
     private var lastSnapshot: NetHookBridge.HookSnapshot = NetHookBridge.HookSnapshot()
     private var lastSecurityStatus: NetIsolationManager.SecurityStatus = NetIsolationManager.SecurityStatus()
@@ -170,6 +172,9 @@ class NetworkManagerHomeFragment : Fragment() {
         requireActivity().addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, MENU_HELP, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, R.string.net_mgr_refresh)
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                     menu.add(Menu.NONE, MENU_RESET_RULES, Menu.NONE, R.string.net_mgr_reset_rules)
@@ -180,6 +185,10 @@ class NetworkManagerHomeFragment : Fragment() {
                     return when (menuItem.itemId) {
                         android.R.id.home -> {
                             activity?.onBackPressedDispatcher?.onBackPressed()
+                            true
+                        }
+                        MENU_HELP -> {
+                            context?.let { FeatureHelpCatalog.openHelpCenter(it, "网络管理") }
                             true
                         }
                         MENU_REFRESH -> {
@@ -204,7 +213,7 @@ class NetworkManagerHomeFragment : Fragment() {
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0)
+            val top = contentInset?.top ?: 0
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0)
             v.setPadding(sysBars.left, top, sysBars.right, bottom)
             insets
@@ -251,6 +260,7 @@ class NetworkManagerHomeFragment : Fragment() {
         entryAppFwSummary = view.findViewById(R.id.net_entry_app_fw_summary)
         entrySecuritySummary = view.findViewById(R.id.net_entry_security_summary)
         entryNetOptSummary = view.findViewById(R.id.net_entry_net_opt_summary)
+        entryDiagSummary = view.findViewById(R.id.net_entry_diag_summary)
     }
 
     private fun bindActions() {
@@ -370,10 +380,10 @@ class NetworkManagerHomeFragment : Fragment() {
             if (status.running) {
                 optCapsule?.visibility = View.VISIBLE
                 optCapsule?.text = "网口优化中"
-                entryNetOptSummary?.text = "运行中 · ${status.usbInterfaces.size} 个外置网口"
+                entryNetOptSummary?.text = "已开启"
             } else {
                 optCapsule?.visibility = View.GONE
-                entryNetOptSummary?.text = getString(R.string.net_mgr_entry_net_opt_summary)
+                entryNetOptSummary?.text = "未运行"
             }
         }
     }
@@ -419,6 +429,7 @@ class NetworkManagerHomeFragment : Fragment() {
             if (bundle.trafficSample != null && lastTrafficSample == null) {
                 lastTrafficSample = bundle.trafficSample
             }
+            entryDiagSummary?.text = if (bundle.ports.isNotEmpty()) "${bundle.ports.size} 端口" else "查看"
         }
     }
 
@@ -520,40 +531,29 @@ class NetworkManagerHomeFragment : Fragment() {
     }
 
     private fun renderHotspotCfgSummary() {
-        val parts = mutableListOf<String>()
-        if (NetHookBridge.isBootHotspotEnabled()) {
-            val modeText = if (NetHookBridge.getBootHotspotMode() == "immediate") "开机即开" else "解锁后开"
-            parts.add("自启：$modeText")
-        }
-        if (NetHookBridge.isStaticSubnetEnabled()) {
-            val gw = NetHookBridge.getStaticSubnetCidr().substringBefore("/")
-            parts.add("固定 $gw")
-        }
-        entryHotspotCfgSummary?.text = if (parts.isEmpty()) {
-            getString(R.string.net_mgr_entry_hotspot_cfg_summary)
-        } else {
-            parts.joinToString(" · ")
+        val staticOn = NetHookBridge.isStaticSubnetEnabled()
+        val bootOn = NetHookBridge.isBootHotspotEnabled()
+        entryHotspotCfgSummary?.text = when {
+            staticOn -> NetHookBridge.getStaticSubnetCidr().substringBefore("/")
+            bootOn -> "自启已开"
+            else -> "未启用"
         }
     }
 
     private fun renderSecuritySummary() {
         val sec = lastSecurityStatus
         entryAppFwSummary?.text = if (sec.appFwCount > 0) {
-            "已限制 ${sec.appFwCount} 个应用"
+            "已限 ${sec.appFwCount} 项"
         } else {
-            getString(R.string.net_mgr_entry_app_fw_summary)
+            "未限制"
         }
 
-        val secParts = mutableListOf<String>()
-        if (sec.apIsolationActive) secParts.add("隔离已开")
-        if (sec.portGuardActive) secParts.add("防护 ${sec.guardPorts.size} 端口")
-        if (sec.ttlEnabled) secParts.add("TTL ${sec.ttlValue}")
-        if (sec.captiveDisabled) secParts.add("已去感叹号")
-        entrySecuritySummary?.text = if (secParts.isEmpty()) {
-            getString(R.string.net_mgr_entry_security_summary)
-        } else {
-            secParts.joinToString(" · ")
-        }
+        var activeSecCount = 0
+        if (sec.apIsolationActive) activeSecCount++
+        if (sec.portGuardActive) activeSecCount++
+        if (sec.ttlEnabled) activeSecCount++
+        if (sec.captiveDisabled) activeSecCount++
+        entrySecuritySummary?.text = if (activeSecCount > 0) "${activeSecCount} 项生效" else "未启用"
 
         val capsuleParts = mutableListOf<String>()
         if (sec.activeQosCount > 0) capsuleParts.add("限速 ${sec.activeQosCount} 台")
@@ -604,17 +604,11 @@ class NetworkManagerHomeFragment : Fragment() {
             0
         }
         onlineCountTv?.text = "$mergedOnline 台"
-        val parts = mutableListOf("在线 $mergedOnline 台")
-        if (NetHookBridge.isQuotaEnabled()) {
-            parts.add("配额 ${NetHookBridge.formatQuotaLimitLabel(NetHookBridge.getQuotaLimitMb())}")
+        entryClientsSummary?.text = when {
+            mergedOnline > 0 -> "$mergedOnline 台在线"
+            lastSnapshot.blockedClients.isNotEmpty() -> "黑名单 ${lastSnapshot.blockedClients.size}"
+            else -> "0 台在线"
         }
-        if (lastSecurityStatus.activeQosCount > 0) {
-            parts.add("限速 ${lastSecurityStatus.activeQosCount} 台")
-        }
-        if (lastSnapshot.blockedClients.isNotEmpty()) {
-            parts.add("黑名单 ${lastSnapshot.blockedClients.size} 台")
-        }
-        entryClientsSummary?.text = parts.joinToString(" · ")
     }
 
     private fun updateToggleButton(enabled: Boolean) {
@@ -680,6 +674,7 @@ class NetworkManagerHomeFragment : Fragment() {
     }
 
     companion object {
+        private const val MENU_HELP = 2000
         private const val MENU_REFRESH = 2001
         private const val MENU_RESET_RULES = 2003
         private const val SPEED_POLL_INTERVAL_MS = 2_000L

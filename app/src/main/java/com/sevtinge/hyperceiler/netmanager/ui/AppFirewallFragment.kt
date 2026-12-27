@@ -152,7 +152,7 @@ class AppFirewallFragment : Fragment() {
         ViewCompat.setOnApplyWindowInsetsListener(target) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0)
+            val top = contentInset?.top ?: 0
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0)
             v.setPadding(sysBars.left, top, sysBars.right, bottom)
             insets

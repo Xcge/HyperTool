@@ -20,7 +20,11 @@
     <style name="SubSettingsTheme" parent="Base.Theme.HyperCeiler.DayNight">
 
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant_dark</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_dark_primary_default</item>
 
         <item name="contentAutoFitSystemWindow">false</item>
         <item name="windowExtraPaddingHorizontalEnable">true</item>
@@ -64,6 +68,10 @@
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
         <item name="rebootIconColor">@color/white</item>
         <item name="SeekBarPreferenceCompatStyle">@style/Preference.SeekBarPreferenceCompat</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_dark_primary_default</item>
     </style>
 
     <style name="Base.Theme.HyperCeiler.AprilFools" parent="Theme.AppCompat.DayNight">

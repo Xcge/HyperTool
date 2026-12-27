@@ -27,6 +27,7 @@ import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.sevtinge.hyperceiler.Application;
 import com.sevtinge.hyperceiler.R;
 import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.common.log.LogStatusManager;
@@ -40,10 +41,13 @@ import com.sevtinge.hyperceiler.home.tips.HomePageTipHelper;
 import com.sevtinge.hyperceiler.home.utils.HeaderManager;
 import com.sevtinge.hyperceiler.home.utils.IntentUtils;
 import com.sevtinge.hyperceiler.home.utils.SearchHistorySPUtils;
+import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge;
 import com.sevtinge.hyperceiler.search.SearchHelper;
 import com.sevtinge.hyperceiler.search.SearchResultAdapter;
 import com.sevtinge.hyperceiler.search.data.ModEntity;
 import com.sevtinge.hyperceiler.search.widget.FlowLayout;
+import com.sevtinge.hyperceiler.stepmodifier.data.StepRepository;
+import com.sevtinge.hyperceiler.ui.HomePageActivity;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
 
@@ -102,6 +106,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private HeaderAdapter mHeaderAdapter;
     private ProxyHeaderViewAdapter mProxyAdapter;
     private String mLastHomeStateSignature;
+    private long mLastBentoRefreshUptimeMs = 0L;
+    private volatile Boolean mCachedRootOk = null;
+
+    private static final long BENTO_REFRESH_THROTTLE_MS = 3_500L;
 
     private SearchHistorySPUtils mSearchHistorySPUtils;
     private HandlerThread mSearchThread;
@@ -286,10 +294,19 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         String currentSignature = HeaderManager.computeHomeStateSignature(getContext());
         if (!Objects.equals(mLastHomeStateSignature, currentSignature)) {
             buildAdapter();
+        } else if (mHeaderAdapter != null && mProxyAdapter != null) {
+            // 从子页返回时仅局部更新 Hook 项数胶囊，避免全量重建
+            for (int i = 0; i < mHeaderAdapter.getItemCount(); i++) {
+                if (mHeaderAdapter.getItemViewType(i) == 1) {
+                    mProxyAdapter.updateItem(i);
+                }
+            }
         }
         if (HomePageBannerManager.needsRefresh()) {
             scheduleHeaderRefresh();
         }
+        updateHomeStatusSubtitle();
+        refreshBentoSnapshotsIfNeeded(false);
         startTipAutoRefresh();
     }
 
@@ -525,7 +542,18 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         mListView.setLayoutManager(manager);
         mListView.setAdapter(mProxyAdapter);
         if (mListView.getItemDecorationCount() == 0) {
-            CardItemDecoration decoration = new CardItemDecoration(getActivity());
+            CardItemDecoration decoration = new CardItemDecoration(getActivity()) {
+                @Override
+                public void getItemOffsets(Rect outRect, View view, androidx.recyclerview.widget.RecyclerView parent, androidx.recyclerview.widget.RecyclerView.State state) {
+                    super.getItemOffsets(outRect, view, parent, state);
+                    // Bento 双列卡外边缘直接对齐 CardItemDecoration 绘制的 Hook 卡片左右边距（不叠加 cardPaddingStart/End）
+                    if (view.getId() == R.id.bento_root_container) {
+                        boolean isRtl = isLayoutRtl(parent);
+                        outRect.left = isRtl ? getCardMarginEnd() : getCardMarginStart();
+                        outRect.right = isRtl ? getCardMarginStart() : getCardMarginEnd();
+                    }
+                }
+            };
             decoration.setCardMarginTop(context.getResources().getDimensionPixelSize(R.dimen.settings_banner_ly_padding_top_and_bottom));
             mListView.addItemDecoration(decoration);
         }
@@ -534,7 +562,9 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         // 预加载所有需要图标的 header，全部完成后再刷新列表
         List<String> packageNames = new ArrayList<>();
         for (Header h : displayHeaders) {
-            if (h.fragment != null && !TextUtils.isEmpty(h.summary) && h.id != R.id.various && h.id != R.id.step_modifier && h.id != R.id.network_manager) {
+            if (h.fragment != null && !TextUtils.isEmpty(h.summary)
+                && h.id != R.id.various && h.id != R.id.step_modifier
+                && h.id != R.id.network_manager && h.id != R.id.header_bento_tools) {
                 packageNames.add(h.summary.toString());
             }
         }
@@ -542,8 +572,8 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
             int headerIconSize = context.getResources().getDimensionPixelSize(R.dimen.header_icon_size);
             IconTitleLoader.preloadAll(context.getApplicationContext(), packageNames, headerIconSize, () ->
                 runOnUiThreadIfAlive(() -> {
-                    if (mHeaderAdapter != null) {
-                    mHeaderAdapter.notifyDataSetChanged();
+                    if (mProxyAdapter != null) {
+                        mProxyAdapter.notifyDataSetChanged();
                     }
                 })
             );
@@ -597,6 +627,87 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
             DialogHelper.showRestartDialog(requireContext());
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void updateHomeStatusSubtitle() {
+        var actionBar = getActionBar();
+        if (actionBar == null) return;
+        boolean lsposedActive = Application.isModuleActivated;
+        Boolean rootOk = mCachedRootOk;
+        if (rootOk == null) {
+            actionBar.setSubtitle(lsposedActive ? "● LSPosed 已激活" : "○ LSPosed 未激活");
+            ThreadUtils.postOnBackgroundThread(() -> {
+                boolean hasRoot = HomePageActivity.checkRootPermission();
+                mCachedRootOk = hasRoot;
+                runOnUiThreadIfAlive(this::updateHomeStatusSubtitle);
+            });
+            return;
+        }
+        String text = (lsposedActive ? "● LSPosed 已激活" : "○ LSPosed 未激活")
+            + " · "
+            + (rootOk ? "Root 正常" : "无 Root");
+        actionBar.setSubtitle(text);
+    }
+
+    private void refreshBentoSnapshotsIfNeeded(boolean force) {
+        Context context = getSafeContext();
+        if (context == null || mHeaderAdapter == null || mProxyAdapter == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!force && now - mLastBentoRefreshUptimeMs < BENTO_REFRESH_THROTTLE_MS) {
+            return;
+        }
+        mLastBentoRefreshUptimeMs = now;
+
+        // 1. 异步读取热点与在线设备实时状态（ContentProvider 轻量查询，不阻塞主线程）
+        NetHookBridge.INSTANCE.querySnapshotAsync(context, snap -> {
+            runOnUiThreadIfAlive(() -> {
+                if (mHeaderAdapter == null || mProxyAdapter == null) return;
+                String meta;
+                boolean active;
+                if (!snap.getHookActive()) {
+                    meta = "点击进入管理";
+                    active = false;
+                } else if (snap.getApEnabled()) {
+                    int online = snap.getOnlineClients().size();
+                    meta = online > 0 ? ("热点运行中 · " + online + " 台") : "热点运行中";
+                    active = true;
+                } else {
+                    meta = "热点未开启";
+                    active = false;
+                }
+                mHeaderAdapter.updateNetworkBento(meta, active);
+                int pos = mHeaderAdapter.findBentoPosition();
+                if (pos >= 0) mProxyAdapter.updateItem(pos);
+            });
+            return kotlin.Unit.INSTANCE;
+        });
+
+        // 2. 异步读取步数守护实时状态（仅查询，不触发首次部署）
+        StepRepository.INSTANCE.refreshStatusAsync((status, err) -> {
+            runOnUiThreadIfAlive(() -> {
+                if (mHeaderAdapter == null || mProxyAdapter == null) return;
+                String meta;
+                boolean active;
+                if (status != null) {
+                    boolean running = status.getEnabled() || status.getProcess() > 0;
+                    String stepsFmt = String.format(Locale.US, "%,d 步", status.getSteps());
+                    if (status.getTarget() > 0) {
+                        int pct = (int) Math.min(100L, Math.max(0L, (status.getSteps() * 100L) / status.getTarget()));
+                        meta = stepsFmt + " · " + pct + "%";
+                    } else {
+                        meta = stepsFmt;
+                    }
+                    active = running;
+                } else {
+                    meta = "点击查看状态";
+                    active = false;
+                }
+                mHeaderAdapter.updateStepBento(meta, active);
+                int pos = mHeaderAdapter.findBentoPosition();
+                if (pos >= 0) mProxyAdapter.updateItem(pos);
+            });
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     @Override

@@ -20,11 +20,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     app:myLocation="@string/joyose"
     app:quick_restart="com.xiaomi.joyose">
-    <PreferenceCategory android:title="@string/joyose_cloud_control_title">
+
+    <PreferenceCategory android:title="温控与云控">
+
         <SwitchPreference
-            android:title="@string/joyose_disable_cloud_control"
+            android:defaultValue="false"
             android:key="prefs_key_various_disable_cloud_control"
-            android:defaultValue="false" />
+            android:title="@string/joyose_disable_cloud_control" />
 
     </PreferenceCategory>
 

@@ -27,9 +27,11 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -37,6 +39,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.preference.Preference;
 import androidx.preference.SwitchPreference;
 
@@ -47,6 +50,7 @@ import com.sevtinge.hyperceiler.common.utils.AppSettingsStore;
 import com.sevtinge.hyperceiler.common.utils.PermissionUtils;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.common.utils.api.ProjectApi;
+import com.sevtinge.hyperceiler.help.FeatureHelpBridge;
 import com.sevtinge.hyperceiler.home.utils.HeaderManager;
 import com.sevtinge.hyperceiler.libhook.utils.api.BackupUtils;
 import com.sevtinge.hyperceiler.search.SearchHelper;
@@ -83,7 +87,7 @@ public class SettingsFragment extends BasePreferenceFragment
     SwitchPreference mScopeSyncPreference;
     Preference mScopePreference;
     Preference mHotReloadPreference;
-    Preference mAdbFixedPort;
+    AdbFixedPortPreference mAdbFixedPort;
     SwitchPreference mAdbLockGuard;
     SwitchPreference mAdbCloseRandomTls;
     SwitchPreference mAdbLinkUsb;
@@ -149,6 +153,7 @@ public class SettingsFragment extends BasePreferenceFragment
         mAdbLinkUsb = findPreference("prefs_key_adb_tile_link_usb");
 
         if (mAdbFixedPort != null) {
+            mAdbFixedPort.setOnEditClickListener(this::showFixedPortDialog);
             mAdbFixedPort.setOnPreferenceClickListener(preference -> {
                 showFixedPortDialog();
                 return true;
@@ -325,6 +330,12 @@ public class SettingsFragment extends BasePreferenceFragment
     }
 
     @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        FeatureHelpBridge.attachPreferenceLongPress(getListView());
+    }
+
+    @Override
     public void onStart() {
         super.onStart();
         ScopeManager.addServiceStateListener(mServiceStateListener, true);
@@ -378,25 +389,25 @@ public class SettingsFragment extends BasePreferenceFragment
     private void refreshAdbTilePreferences() {
         if (!isAdded() || mAdbFixedPort == null) return;
         Context ctx = requireContext();
-        int port = AdbDebugHelper.getFixedPort(ctx);
         if (AdbDebugHelper.isWirelessTcpActive()) {
             int activePort = AdbDebugHelper.getActiveTcpPort();
             String fastIp = AdbDebugHelper.getWifiIpv4Fast(ctx);
             if (fastIp != null && !fastIp.isEmpty()) {
-                mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (" + fastIp + ":" + activePort + ")");
+                mAdbFixedPort.updateWirelessState(true, fastIp + ":" + activePort);
             } else {
-                mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (:" + activePort + ")");
+                mAdbFixedPort.updateWirelessState(true, ":" + activePort);
                 AdbDebugHelper.getBestLocalIpv4Async(ctx, ip -> {
                     if (isAdded() && mAdbFixedPort != null && AdbDebugHelper.isWirelessTcpActive()) {
                         if (ip != null && !ip.isEmpty()) {
-                            mAdbFixedPort.setSummary("端口 " + port + " · 运行中 (" + ip + ":" + activePort + ")");
+                            mAdbFixedPort.updateWirelessState(true, ip + ":" + activePort);
                         }
                     }
                     return kotlin.Unit.INSTANCE;
                 });
             }
         } else {
-            mAdbFixedPort.setSummary("端口 " + port + " · 未运行");
+            // 未开启无线调试时外层不显示端口号，仅显示「设置 ›」
+            mAdbFixedPort.updateWirelessState(false, "");
         }
     }
 

@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.sevtinge.hyperceiler.common.base.BasePreferenceFragment;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.core.R;
+import com.sevtinge.hyperceiler.help.FeatureHelpBridge;
 import com.sevtinge.hyperceiler.utils.PersistConfig;
 
 public abstract class SettingsPreferenceFragment extends BasePreferenceFragment {
@@ -63,6 +64,8 @@ public abstract class SettingsPreferenceFragment extends BasePreferenceFragment 
             if (lm instanceof LinearLayoutManager) {
                 ((LinearLayoutManager) lm).setInitialPrefetchItemCount(6);
             }
+            // 全局统一接入长按 0.5 秒弹出功能说明（零 View 树遍历开销）
+            FeatureHelpBridge.attachPreferenceLongPress(listView);
         }
     }
 

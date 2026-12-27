@@ -25,7 +25,7 @@
                 <View
                     android:id="@+id/version_card_click_view"
                     android:layout_width="match_parent"
-                    android:layout_height="@dimen/app_logo_area_height" />
+                    android:layout_height="292dp" />
 
                 <com.sevtinge.hyperceiler.about.widget.DeviceInfoCard
                     android:id="@+id/device_info_card_view"
@@ -78,6 +78,70 @@
                         android:text="@string/ht_thanks_link"
                         android:textSize="13sp"
                         android:textColor="@color/textview_black_title" />
+                </LinearLayout>
+
+                <!-- HyperTool: 功能帮助与说明入口卡片 -->
+                <LinearLayout
+                    android:id="@+id/about_help_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/card_margin_edge"
+                    android:layout_marginEnd="@dimen/card_margin_edge"
+                    android:layout_marginTop="@dimen/app_card_margin_edge"
+                    android:background="@drawable/app_device_card_background"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="62dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="12dp">
+
+                    <FrameLayout
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_ht_icon_blue">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_ht_help_book" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="功能帮助与说明"
+                        android:textColor="@color/textview_black_title"
+                        android:textSize="15.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/about_help_count_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_ht_pill_blue"
+                        android:paddingStart="9dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="3dp"
+                        android:textColor="@color/ht_pill_text"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <ImageView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.6"
+                        android:contentDescription="@null"
+                        android:src="@drawable/miuix_preference_icon_arrow_right" />
                 </LinearLayout>
 
                 <!--<include layout="@layout/app_device_layout" />-->

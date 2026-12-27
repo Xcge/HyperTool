@@ -18,6 +18,7 @@
   -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+
     <PreferenceCategory android:title="@string/settings_show_title">
         <SwitchPreference
             android:defaultValue="true"
@@ -32,7 +33,6 @@
         <fan.preference.DropDownPreference
             android:defaultValue="0"
             android:key="prefs_key_settings_icon"
-            android:summary="@string/settings_icon_desc"
             android:title="@string/settings_icon"
             app:entries="@array/settings_icon"
             app:entryValues="@array/settings_icon_value" />
@@ -49,46 +49,39 @@
             android:defaultValue="0"
             android:key="prefs_key_settings_app_language"
             android:title="@string/settings_app_language" />
-
     </PreferenceCategory>
 
     <!-- HyperTool: 控制中心快捷调试磁贴设置 -->
     <PreferenceCategory android:title="调试磁贴">
-        <Preference
+        <com.sevtinge.hyperceiler.settings.AdbFixedPortPreference
             android:key="prefs_key_adb_fixed_port"
             android:title="固定无线调试端口" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="prefs_key_adb_tile_lock_guard"
-            android:summary="锁屏状态下点击调试磁贴不执行切换，防止误触"
             android:title="锁屏时禁止操作磁贴" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="prefs_key_adb_tile_close_random_tls"
-            android:summary="开启固定端口时自动关闭原生无线调试，避免端口冲突"
             android:title="关闭系统随机端口无线调试" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="prefs_key_adb_tile_link_usb"
-            android:summary="开启无线调试时自动同步打开 USB 调试"
             android:title="联动开启 USB 调试" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_module_title">
-        <!-- HyperTool: Hook 总开关（打开后所有功能规则才生效） -->
         <SwitchPreference
             android:defaultValue="true"
             android:key="prefs_key_enable_hook"
-            android:summary="关闭后所有 Hook 功能均不生效，需重启相关应用"
             android:title="启用 Hook 功能" />
 
         <SwitchPreference
             android:defaultValue="false"
             android:key="prefs_key_settings_scope_sync"
-            android:summary="@string/settings_scope_sync_desc"
             android:title="@string/settings_scope_sync" />
 
         <Preference
@@ -97,9 +90,7 @@
 
         <Preference
             android:key="prefs_key_settings_hot_reload"
-            android:title="@string/settings_hot_reload"
-            android:summary="@string/settings_hot_reload_desc" />
-
+            android:title="@string/settings_hot_reload" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_data_title">
@@ -114,20 +105,17 @@
         <Preference
             android:key="prefs_key_reset"
             android:title="@string/settings_reset" />
-
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_bug_title">
         <Preference
             android:fragment="com.sevtinge.hyperceiler.home.safemode.SafeModeFragment"
             android:key="prefs_key_safe_mode"
-            android:summary="@string/settings_safe_mode_desc"
             android:title="@string/settings_safe_mode" />
 
         <fan.preference.DropDownPreference
             android:defaultValue="1"
             android:key="prefs_key_log_level_v2"
-            android:summary="@string/disable_detailed_log_desc"
             android:title="@string/log_level"
             app:entries="@array/log_level"
             app:entryValues="@array/log_level_value" />
@@ -136,15 +124,14 @@
             android:key="prefs_key_log_viewer"
             android:title="@string/log_viewer">
             <intent
-                android:targetPackage="com.xc.hypertool"
-                android:targetClass="com.sevtinge.hyperceiler.log.LogViewerActivity"/>
+                android:targetClass="com.sevtinge.hyperceiler.log.LogViewerActivity"
+                android:targetPackage="com.xc.hypertool" />
         </Preference>
 
         <Preference
             android:fragment="com.sevtinge.hyperceiler.settings.development.DevelopmentFragment"
             android:key="prefs_key_development"
             android:title="@string/development" />
-
     </PreferenceCategory>
 
 </PreferenceScreen>

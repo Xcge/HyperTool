@@ -20,79 +20,82 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     app:myLocation="@string/package_installer"
     app:quick_restart="com.miui.packageinstaller">
-    <PreferenceCategory>
+
+    <PreferenceCategory android:title="页面净化">
+
         <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_miui_package_installer_modify"
             android:title="@string/miui_package_installer_modify"
-            android:defaultValue="false"
             app:isPreferenceVisible="false" />
 
         <SwitchPreference
+            android:defaultValue="true"
             android:key="prefs_key_miui_package_installer_disable_ad"
-            android:title="@string/miui_package_installer_disable_ad"
-            android:defaultValue="true" />
+            android:title="@string/miui_package_installer_disable_ad" />
 
         <SwitchPreference
-            android:key="prefs_key_miui_package_installer_install_risk"
-            android:title="@string/miui_package_installer_install_risk"
-            android:defaultValue="true" />
-
-        <SwitchPreference
-            android:key="prefs_key_miui_package_installer_safe_model_tip"
-            android:title="@string/miui_package_installer_safe_model_tip"
-            android:defaultValue="true" />
-
-        <SwitchPreference
-            android:key="prefs_key_miui_package_installer_disable_icp"
-            android:title="@string/miui_package_installer_disable_icp"
-            android:summary="@string/miui_package_installer_disable_icp_desc"
-            android:defaultValue="true" />
-
-        <SwitchPreference
+            android:defaultValue="true"
             android:key="prefs_key_miui_package_installer_ui_noise"
-            android:title="@string/miui_package_installer_ui_noise"
-            android:summary="@string/miui_package_installer_ui_noise_desc"
-            android:defaultValue="true" />
+            android:title="@string/miui_package_installer_ui_noise" />
 
         <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_miui_package_installer_safe_model_tip"
+            android:title="@string/miui_package_installer_safe_model_tip" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="风险与校验放行">
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_miui_package_installer_install_risk"
+            android:title="@string/miui_package_installer_install_risk" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="prefs_key_miui_package_installer_disable_icp"
+            android:title="@string/miui_package_installer_disable_icp" />
+
+        <SwitchPreference
+            android:defaultValue="true"
             android:key="prefs_key_miui_package_installer_net_risk"
-            android:title="@string/miui_package_installer_net_risk"
-            android:summary="@string/miui_package_installer_net_risk_desc"
-            android:defaultValue="true" />
+            android:title="@string/miui_package_installer_net_risk" />
 
         <SwitchPreference
+            android:defaultValue="true"
             android:key="prefs_key_miui_package_installer_high_risk_dialog"
-            android:title="@string/miui_package_installer_high_risk_dialog"
-            android:summary="@string/miui_package_installer_high_risk_dialog_desc"
-            android:defaultValue="true" />
+            android:title="@string/miui_package_installer_high_risk_dialog" />
 
         <SwitchPreference
+            android:defaultValue="true"
             android:key="prefs_key_miui_package_installer_disable_cloud_check"
-            android:title="@string/miui_package_installer_disable_cloud_check"
-            android:summary="@string/miui_package_installer_disable_cloud_check_desc"
-            android:defaultValue="true" />
+            android:title="@string/miui_package_installer_disable_cloud_check" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="高级安装策略">
 
         <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_miui_package_installer_count_checking"
-            android:title="@string/miui_package_installer_count_checking"
-            android:defaultValue="false" />
+            android:title="@string/miui_package_installer_count_checking" />
 
         <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_miui_package_installer_update_system_app"
-            android:title="@string/miui_package_installer_update_system_app"
-            android:summary="@string/miui_package_installer_update_system_app_desc"
-            android:defaultValue="false" />
+            android:title="@string/miui_package_installer_update_system_app" />
 
         <SwitchPreference
+            android:defaultValue="false"
             android:key="prefs_key_miui_package_installer_upload_appinfo"
-            android:title="@string/miui_package_installer_upload_appinfo"
-            android:summary="@string/miui_package_installer_upload_appinfo_desc"
-            android:defaultValue="false" />
+            android:title="@string/miui_package_installer_upload_appinfo" />
 
         <EditTextPreference
-            android:title="@string/miui_package_installer_install_source"
+            android:defaultValue="com.android.fileexplorer"
             android:key="prefs_key_miui_package_installer_install_source"
-            android:defaultValue="com.android.fileexplorer" />
+            android:title="@string/miui_package_installer_install_source" />
 
     </PreferenceCategory>
 

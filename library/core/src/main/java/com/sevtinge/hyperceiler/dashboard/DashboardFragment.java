@@ -40,6 +40,7 @@ import com.sevtinge.hyperceiler.common.log.AndroidLog;
 import com.sevtinge.hyperceiler.core.R;
 import com.sevtinge.hyperceiler.dashboard.DashboardFuncHintHelper.FuncHintRule;
 import com.sevtinge.hyperceiler.dashboard.DashboardFuncHintHelper.VersionRange;
+import com.sevtinge.hyperceiler.help.FeatureHelpBridge;
 import com.sevtinge.hyperceiler.libhook.utils.pkg.CheckModifyUtils;
 import com.sevtinge.hyperceiler.utils.DialogHelper;
 import com.sevtinge.hyperceiler.utils.ThreadUtils;
@@ -157,6 +158,13 @@ public class DashboardFragment extends SettingsPreferenceFragment {
                     if (activity != null) DialogHelper.showRestartZygoteDialog(activity);
                     return true;
                 }
+                if (item.getItemId() == R.id.action_feature_help) {
+                    Activity activity = getActivity();
+                    if (activity != null) {
+                        FeatureHelpBridge.openHelpCenter(activity, resolveHelpModuleName());
+                    }
+                    return true;
+                }
                 if (item.getItemId() == R.id.quick_restart && !TextUtils.isEmpty(mQuickRestartPackageName)) {
                     Activity activity = getActivity();
                     if (activity == null) return true;
@@ -172,6 +180,20 @@ public class DashboardFragment extends SettingsPreferenceFragment {
                 return false;
             }
         }, getViewLifecycleOwner());
+    }
+
+    @Nullable
+    protected String resolveHelpModuleName() {
+        if (TextUtils.isEmpty(mQuickRestartPackageName)) return null;
+        return switch (mQuickRestartPackageName) {
+            case "system" -> "系统框架";
+            case "com.miui.packageinstaller" -> "应用包管理";
+            case "com.miui.securitycenter" -> "安全服务";
+            case "com.miui.powerkeeper" -> "电量与性能";
+            case "com.android.updater" -> "系统更新";
+            case "com.xiaomi.joyose" -> "Joyose";
+            default -> null;
+        };
     }
 
     private String getQuickRestartPackageName(Context context, @XmlRes int xmlResId) {

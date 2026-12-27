@@ -33,18 +33,52 @@ public class HeaderManager {
             return filtered;
         }
 
-        int currentGroupId = 0;
+        // HyperTool 方案 A：将「实时工具」聚合为置顶双列 Bento 卡片，Hook 增强作为下方单行白卡组
+        Header toolsCategory = null;
+        Header hookCategory = null;
+        Header networkHeader = null;
+        Header stepHeader = null;
+        List<Header> hookHeaders = new ArrayList<>();
+
         for (Header header : allHeaders) {
             if (header == null || !header.displayStatus) {
                 continue;
             }
-            if (isCategoryHeader(header)) {
-                header.groupId = Integer.MIN_VALUE;
-                currentGroupId++;
-            } else {
-                header.groupId = currentGroupId;
+            if (header.id == R.id.header_category_tools) {
+                toolsCategory = header;
+            } else if (header.id == R.id.header_category_hook) {
+                hookCategory = header;
+            } else if (header.id == R.id.network_manager) {
+                networkHeader = header;
+            } else if (header.id == R.id.step_modifier) {
+                stepHeader = header;
+            } else if (!isCategoryHeader(header)) {
+                hookHeaders.add(header);
             }
-            filtered.add(header);
+        }
+
+        if (networkHeader != null || stepHeader != null) {
+            if (toolsCategory != null) {
+                toolsCategory.groupId = Integer.MIN_VALUE;
+                filtered.add(toolsCategory);
+            }
+            Header bentoHeader = new Header();
+            bentoHeader.id = R.id.header_bento_tools;
+            bentoHeader.groupId = Integer.MIN_VALUE;
+            bentoHeader.summary = "bento_tools";
+            bentoHeader.displayStatus = true;
+            filtered.add(bentoHeader);
+        }
+
+        if (!hookHeaders.isEmpty()) {
+            if (hookCategory != null) {
+                hookCategory.groupId = Integer.MIN_VALUE;
+                filtered.add(hookCategory);
+            }
+            for (Header h : hookHeaders) {
+                h.groupId = 1;
+                filtered.add(h);
+            }
         }
         return filtered;
     }

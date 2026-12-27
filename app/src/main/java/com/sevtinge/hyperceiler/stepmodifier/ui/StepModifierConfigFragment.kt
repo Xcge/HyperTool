@@ -1,15 +1,22 @@
 package com.sevtinge.hyperceiler.stepmodifier.ui
 
+import android.os.Bundle
 import android.text.InputType
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
 import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreference
 import com.sevtinge.hyperceiler.R
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.stepmodifier.data.StepRepository
 import fan.appcompat.app.AlertDialog
 import fan.preference.DropDownPreference
@@ -23,13 +30,11 @@ import fan.preference.DropDownPreference
 class StepModifierConfigFragment : SettingsPreferenceFragment() {
 
     private var prefPaceMode: DropDownPreference? = null
-    private var catManual: PreferenceCategory? = null
     private var prefRandomEnable: SwitchPreference? = null
     private var prefRandomMin: Preference? = null
     private var prefRandomMax: Preference? = null
     private var prefFixedSteps: Preference? = null
 
-    private var catFollow: PreferenceCategory? = null
     private var prefFollowMult: Preference? = null
     private var prefFollowTarget: Preference? = null
 
@@ -49,17 +54,38 @@ class StepModifierConfigFragment : SettingsPreferenceFragment() {
 
     override fun getPreferenceScreenResId(): Int = R.xml.prefs_step_modifier_config
 
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        requireActivity().addMenuProvider(
+            object : MenuProvider {
+                override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, 1090, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+
+                override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                    if (menuItem.itemId == 1090) {
+                        context?.let { FeatureHelpCatalog.openHelpCenter(it, "步数修改") }
+                        return true
+                    }
+                    return false
+                }
+            },
+            viewLifecycleOwner,
+            Lifecycle.State.RESUMED
+        )
+    }
+
     override fun initPrefs() {
         setTitle(R.string.step_modifier_config_title)
 
         prefPaceMode = findPreference("step_cfg_pace_mode")
-        catManual = findPreference("cat_manual")
         prefRandomEnable = findPreference("step_cfg_random_enable")
         prefRandomMin = findPreference("step_cfg_random_min")
         prefRandomMax = findPreference("step_cfg_random_max")
         prefFixedSteps = findPreference("step_cfg_fixed_steps")
 
-        catFollow = findPreference("cat_follow")
         prefFollowMult = findPreference("step_cfg_follow_mult")
         prefFollowTarget = findPreference("step_cfg_follow_target")
 
@@ -288,13 +314,11 @@ class StepModifierConfigFragment : SettingsPreferenceFragment() {
         val isManual = pace == "手动"
         val isFollow = pace == "倍数跟随"
 
-        catManual?.isVisible = isManual
         prefRandomEnable?.isVisible = isManual
         prefRandomMin?.isVisible = isManual && randOn
         prefRandomMax?.isVisible = isManual && randOn
         prefFixedSteps?.isVisible = isManual && !randOn
 
-        catFollow?.isVisible = isFollow
         prefFollowMult?.isVisible = isFollow
         prefFollowTarget?.isVisible = isFollow
     }

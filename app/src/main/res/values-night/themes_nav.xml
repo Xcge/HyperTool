@@ -68,7 +68,7 @@
         <item name="windowExtraPaddingHorizontalEnable">true</item>
         <item name="windowExtraPaddingApplyToContentEnable">false</item>
 
-        <item name="preferenceTheme">@style/ThemeOverlay.Preference.Light.OS2</item>
+        <item name="preferenceTheme">@style/ThemeOverlay.Preference.Dark.OS2</item>
 
         <item name="textColorDialogListItem">@color/miuix_appcompat_dialog_list_text_dark</item>
         <item name="dialogListPreferredItemHeight">@dimen/miuix_appcompat_dialog_list_preferred_item_height</item>
@@ -119,6 +119,10 @@
     <style name="HomePageTheme" parent="@style/Theme.AppCompat.DayNight.Navigator">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
         <item name="android:windowBackground">@color/miuix_default_color_surface_low_dark</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_dark_primary_default</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -166,6 +170,10 @@
     <style name="ContentTheme" parent="@style/Theme.AppCompat.DayNight">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
         <item name="android:windowBackground">@color/miuix_default_color_surface_low_dark</item>
+        <item name="slidingButtonStyle">@style/Widget.SlidingButton.DayNight</item>
+        <item name="android:colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorAccent">@color/miuix_color_blue_dark_primary_default</item>
+        <item name="colorControlActivated">@color/miuix_color_blue_dark_primary_default</item>
         <item name="android:actionBarStyle">@style/ActionBar.ShowTitle</item>
         <!--<item name="android:navigationBarColor">@color/navigation_bar_color</item>-->
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>

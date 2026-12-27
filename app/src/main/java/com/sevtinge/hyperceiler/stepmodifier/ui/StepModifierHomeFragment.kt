@@ -22,6 +22,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.home.SubSettingLauncher
 import com.sevtinge.hyperceiler.stepmodifier.core.StepDeployer
 import com.sevtinge.hyperceiler.stepmodifier.data.StepRepository
@@ -52,6 +53,7 @@ class StepModifierHomeFragment : Fragment() {
     private var targetCountTv: TextView? = null
     private var metaInfoTv: TextView? = null
     private var configSummaryTv: TextView? = null
+    private var logsSummaryTv: TextView? = null
 
     private var btnToggle: TextView? = null
     private var btnRestart: TextView? = null
@@ -100,6 +102,9 @@ class StepModifierHomeFragment : Fragment() {
         requireActivity().addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, MENU_HELP, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                     menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, R.string.step_modifier_btn_refresh)
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 }
@@ -108,6 +113,10 @@ class StepModifierHomeFragment : Fragment() {
                     return when (menuItem.itemId) {
                         android.R.id.home -> {
                             activity?.onBackPressedDispatcher?.onBackPressed()
+                            true
+                        }
+                        MENU_HELP -> {
+                            context?.let { FeatureHelpCatalog.openHelpCenter(it, "步数修改") }
                             true
                         }
                         MENU_REFRESH -> {
@@ -128,7 +137,7 @@ class StepModifierHomeFragment : Fragment() {
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val contentInset = (activity as? AppCompatActivity)?.contentInset
-            val top = maxOf(sysBars.top, contentInset?.top ?: 0)
+            val top = contentInset?.top ?: 0
             val bottom = maxOf(sysBars.bottom, contentInset?.bottom ?: 0)
             v.setPadding(sysBars.left, top, sysBars.right, bottom)
             insets
@@ -163,6 +172,7 @@ class StepModifierHomeFragment : Fragment() {
         targetCountTv = view.findViewById(R.id.step_target_count)
         metaInfoTv = view.findViewById(R.id.step_meta_info)
         configSummaryTv = view.findViewById(R.id.step_entry_config_summary)
+        logsSummaryTv = view.findViewById(R.id.step_entry_logs_summary)
 
         btnToggle = view.findViewById(R.id.step_btn_toggle)
         btnRestart = view.findViewById(R.id.step_btn_restart)
@@ -409,10 +419,11 @@ class StepModifierHomeFragment : Fragment() {
         } else {
             getString(R.string.step_modifier_daemon_stopped)
         }
-        val modeText = if (status.follow) "倍数跟随 ×${status.mult}" else "模式：${status.pace}"
+        val modeText = if (status.follow) "倍数 ×${status.mult}" else status.pace
         val lastWriteText = getString(R.string.step_modifier_last_write, status.lastWrite)
-        metaInfoTv?.text = "$guardText · $modeText · 时段 ${status.start}-${status.end}\n$lastWriteText"
-        configSummaryTv?.text = "$modeText · 目标 ${status.target} 步 · 时段 ${status.start}-${status.end}"
+        metaInfoTv?.text = "$guardText · 时段 ${status.start}-${status.end} · $lastWriteText"
+        configSummaryTv?.text = modeText
+        logsSummaryTv?.text = if (status.guardAlive) "正常" else "未运行"
     }
 
     private fun updateToggleButtonStyle() {
@@ -470,6 +481,7 @@ class StepModifierHomeFragment : Fragment() {
     }
 
     companion object {
+        private const val MENU_HELP = 1000
         private const val MENU_REFRESH = 1001
     }
 }

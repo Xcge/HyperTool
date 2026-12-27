@@ -143,7 +143,6 @@ public class SystemFrameworkB extends BaseLoad {
         // 显示
         // initHook(new BackgroundBlur(), PrefsBridge.getBoolean("system_framework_background_blur_supported"));
         // initHook(EnhanceRecentsVisibility.INSTANCE, PrefsBridge.getBoolean("system_framework_enhance_recents_visibility"));
-        initHook(UseAOSPScreenShot.INSTANCE, PrefsBridge.getBoolean("system_ui_display_use_aosp_screenshot_enable"));
         // initHook(new AllDarkMode(), PrefsBridge.getBoolean("system_framework_allow_all_dark_mode"));
         // initHook(new ThemeProvider(), PrefsBridge.getBoolean("system_framework_allow_third_theme"));
         // initHook(DisplayCutout.INSTANCE, PrefsBridge.getBoolean("system_ui_display_hide_cutout_enable"));
@@ -167,7 +166,6 @@ public class SystemFrameworkB extends BaseLoad {
         // initHook(new SpeedInstall(), PrefsBridge.getBoolean("system_framework_other_speed_install"));
         // initHook(new UseAndroidPackageInstaller(), PrefsBridge.getBoolean("system_framework_use_android_package_installer"));
         initHook(DisableGestureMonitor.INSTANCE, PrefsBridge.getBoolean("system_framework_other_disable_gesture_monitor"));
-        initHook(DisableThermal.INSTANCE, PrefsBridge.getBoolean("system_framework_other_disable_thermal"));
         // initHook(new HookEntry(), PrefsBridge.getBoolean("system_framework_hook_entry"));
         initHook(new DisableVerifyCanBeDisabled(), PrefsBridge.getBoolean("system_framework_disable_verify_can_ve_disabled"));
         // initHook(new DisableMiuiLite(), PrefsBridge.getBoolean("system_framework_disablt_miuilite_check"));

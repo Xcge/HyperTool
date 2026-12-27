@@ -20,21 +20,23 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     app:myLocation="@string/powerkeeper"
     app:quick_restart="com.miui.powerkeeper">
-    <PreferenceCategory>
+
+    <PreferenceCategory android:title="刷新率与显示控制">
+
         <SwitchPreference
-            android:title="@string/powerkeeper_custom_refresh_rate"
+            android:defaultValue="false"
             android:key="prefs_key_various_custom_refresh_rate"
-            android:defaultValue="false" />
+            android:title="@string/powerkeeper_custom_refresh_rate" />
 
         <SwitchPreference
-            android:title="@string/powerkeeper_lock_max_fps"
+            android:defaultValue="false"
             android:key="prefs_key_powerkeeper_lock_max_fps"
-            android:defaultValue="false" />
+            android:title="@string/powerkeeper_lock_max_fps" />
 
         <SwitchPreference
-            android:title="@string/powerkeeper_disable_get_display_ctrl_code"
+            android:defaultValue="false"
             android:key="prefs_key_powerkeeper_disable_get_display_ctrl_code"
-            android:defaultValue="false" />
+            android:title="@string/powerkeeper_disable_get_display_ctrl_code" />
 
     </PreferenceCategory>
 

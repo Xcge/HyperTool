@@ -11,7 +11,7 @@
 
     <style name="LogViewerTheme" parent="Theme.AppCompat.DayNight">
         <item name="android:actionBarItemBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/miuix_design_default_color_surface_variant_light</item>
+        <item name="android:windowBackground">@color/ht_page_bg</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

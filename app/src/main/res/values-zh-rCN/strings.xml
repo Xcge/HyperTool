@@ -195,8 +195,8 @@
     <string name="ht_thanks_url" translatable="false">https://github.com/Sevtinge/HyperCeiler</string>
 
     <!-- HyperTool: 主页分区与步数修改 -->
-    <string name="home_section_hook">Hook 区</string>
-    <string name="home_section_tools">功能区</string>
+    <string name="home_section_hook">Hook 增强</string>
+    <string name="home_section_tools">实时工具</string>
     <string name="step_modifier_title">步数修改</string>
     <string name="step_modifier_summary">独立 Root 守护计步控制</string>
     <string name="step_modifier_config_title">核心参数配置</string>
@@ -245,7 +245,7 @@
     <string name="net_mgr_btn_stop_hotspot">关闭热点</string>
     <string name="net_mgr_hook_inactive_hint">系统框架 Hook 未激活，请在 LSPosed 勾选作用域并重启</string>
 
-    <string name="net_mgr_entry_hotspot_cfg_title">热点与开机自启</string>
+    <string name="net_mgr_entry_hotspot_cfg_title">热点自启</string>
     <string name="net_mgr_entry_hotspot_cfg_summary">固定网段与开机自启策略</string>
     <string name="net_mgr_entry_clients_title">在线设备与黑名单</string>
     <string name="net_mgr_entry_clients_summary">设备备注、单设备限速与黑白名单</string>
@@ -288,16 +288,16 @@
     <string name="net_mgr_clients_unblock">解除拉黑</string>
 
     <string name="net_mgr_opt_title">网口性能优化</string>
-    <string name="net_mgr_opt_master">启用网口性能优化（netif_cpus）</string>
-    <string name="net_mgr_opt_lock_cores">锁核心防休眠（高功耗）</string>
-    <string name="net_mgr_opt_boot_auto">开机自动启用（service.d）</string>
+    <string name="net_mgr_opt_master">启用网口性能优化</string>
+    <string name="net_mgr_opt_lock_cores">锁核心防休眠</string>
+    <string name="net_mgr_opt_boot_auto">开机自动启用</string>
     <string name="net_mgr_diag_title">网卡与端口诊断</string>
     <string name="net_mgr_diag_tab_ifaces">网卡接口</string>
     <string name="net_mgr_diag_tab_ports">监听端口</string>
 
     <string-array name="net_mgr_boot_mode_entries">
-        <item>开机即开（BOOT_COMPLETED）</item>
-        <item>首次解锁后开（USER_UNLOCKED）</item>
+        <item>开机即开</item>
+        <item>首次解锁后开</item>
     </string-array>
     <string-array name="net_mgr_boot_mode_values">
         <item>immediate</item>

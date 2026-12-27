@@ -51,7 +51,7 @@
         android:layout_marginBottom="10dp"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"
-        android:text="本地只读采集（ip addr / ip neigh / ss -tulnp），零网络权限"
+        android:text="本地只读采集网卡与监听端口信息"
         android:textColor="@color/color_on_surface_tertiary"
         android:textSize="12sp" />
 

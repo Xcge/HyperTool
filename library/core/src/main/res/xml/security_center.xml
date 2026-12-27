@@ -18,21 +18,77 @@
   -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:myLocation="@string/security_center_hyperos">
+    app:myLocation="@string/security_center_hyperos"
+    app:quick_restart="com.miui.securitycenter">
+
     <com.sevtinge.hyperceiler.prefs.LayoutPreference
         android:enabled="false"
         android:key="prefs_key_security_unsupported"
         android:layout="@layout/headtip_warn"
         android:title="@string/unsupported_func_tips" />
 
-    <PreferenceCategory>
-        <Preference
-            android:fragment="com.sevtinge.hyperceiler.hooker.securitycenter.ApplicationsSettings"
-            android:title="@string/security_center_app_title" />
+    <PreferenceCategory android:title="应用管理">
 
-        <Preference
-            android:fragment="com.sevtinge.hyperceiler.hooker.securitycenter.OtherSettings"
-            android:title="@string/security_center_other_title" />
+        <fan.preference.DropDownPreference
+            android:defaultValue="0"
+            android:key="prefs_key_security_center_app_default_sort"
+            android:title="@string/security_app_sort_title"
+            app:entries="@array/app_sort"
+            app:entryValues="@array/app_sort_value" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_disable_ban"
+            android:title="@string/security_center_disable_ban" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_app_disable"
+            android:title="@string/security_disable_app_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="安装与权限加速">
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_skip_count_down_limit"
+            android:title="@string/security_center_skip_waiting_time"
+            app:isPreferenceVisible="true" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_disable_root_check"
+            android:title="@string/security_center_disable_root_check" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_install_intercept"
+            android:title="@string/security_center_install_intercept" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_adb_install_verify"
+            android:title="@string/security_center_adb_install_verify" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="安全检测精简">
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_disable_root_check_environment"
+            android:title="@string/security_center_disable_root_check_environment" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_disable_safepay_auto_check"
+            android:title="@string/security_center_disable_safepay_auto_check" />
+
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="prefs_key_security_center_score"
+            android:title="@string/security_score" />
 
     </PreferenceCategory>
 

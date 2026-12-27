@@ -20,11 +20,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     app:myLocation="@string/updater"
     app:quick_restart="com.android.updater">
-    <PreferenceCategory>
+
+    <PreferenceCategory android:title="更新与校验">
+
         <SwitchPreference
             android:defaultValue="false"
             android:key="prefs_key_updater_fuck_vab"
-            android:summary="@string/updater_fuck_vab_desc"
             android:title="@string/updater_fuck_vab" />
 
         <SwitchPreference

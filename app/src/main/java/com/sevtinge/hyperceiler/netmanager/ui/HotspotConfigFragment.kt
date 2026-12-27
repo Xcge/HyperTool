@@ -1,14 +1,22 @@
 package com.sevtinge.hyperceiler.netmanager.ui
 
+import android.os.Bundle
 import android.text.InputType
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
 import androidx.preference.Preference
 import androidx.preference.SwitchPreference
 import com.sevtinge.hyperceiler.R
 import com.sevtinge.hyperceiler.dashboard.SettingsPreferenceFragment
+import com.sevtinge.hyperceiler.help.FeatureHelpCatalog
 import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge
 import fan.appcompat.app.AlertDialog
 import fan.preference.DropDownPreference
@@ -33,6 +41,29 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
     private var isLoading = false
 
     override fun getPreferenceScreenResId(): Int = R.xml.prefs_hotspot_config
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        requireActivity().addMenuProvider(
+            object : MenuProvider {
+                override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menu.add(Menu.NONE, 2090, Menu.NONE, "功能帮助")
+                        .setIcon(com.sevtinge.hyperceiler.core.R.drawable.ic_help_outline)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+
+                override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                    if (menuItem.itemId == 2090) {
+                        context?.let { FeatureHelpCatalog.openHelpCenter(it, "网络管理") }
+                        return true
+                    }
+                    return false
+                }
+            },
+            viewLifecycleOwner,
+            Lifecycle.State.RESUMED
+        )
+    }
 
     override fun initPrefs() {
         setTitle(R.string.net_mgr_entry_hotspot_cfg_title)
@@ -158,9 +189,34 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
                 prefBootLastLog?.summary = "Hook 未激活"
                 return@querySnapshotAsync
             }
-            val timePrefix = if (snap.lastBootTime.isNotBlank()) "${snap.lastBootTime}\n" else ""
-            prefBootLastLog?.summary = "$timePrefix${snap.lastBootResult}"
+            prefBootLastLog?.summary = formatBootTriggerRecord(snap.lastBootTime, snap.lastBootResult)
         }
+    }
+
+    /**
+     * 精简触发记录：仅保留触发时间与触发方式（去除英文事件名、耗时与重试次数等调试细节）。
+     */
+    private fun formatBootTriggerRecord(lastBootTime: String, rawResult: String): String {
+        val time = lastBootTime.trim()
+        val result = rawResult.trim()
+        if (result.isEmpty() || result == "尚未触发") {
+            return "尚未触发"
+        }
+        val triggerWay = when {
+            result.contains("USER_UNLOCKED", ignoreCase = true) -> "首次解锁后启动"
+            result.contains("BOOT_COMPLETED", ignoreCase = true) -> "开机即启"
+            result.contains("解锁前") -> "开机预启"
+            result.contains("重载") -> "解锁后重载"
+            result.startsWith("已跳过") -> {
+                val reason = result.substringAfter("（", "").substringBefore("）", "")
+                if (reason.isNotEmpty()) "已跳过（$reason）" else "已跳过"
+            }
+            result.contains("已处于开启") -> "已开启（跳过）"
+            result.contains("开关已关闭") -> "已关闭（取消）"
+            result.contains("失败") || result.contains("异常") -> "启动失败"
+            else -> "已触发"
+        }
+        return if (time.isNotEmpty()) "$time · $triggerWay" else triggerWay
     }
 
     private fun showInputDialog(

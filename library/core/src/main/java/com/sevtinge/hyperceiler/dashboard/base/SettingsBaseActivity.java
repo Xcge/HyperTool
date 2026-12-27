@@ -71,6 +71,11 @@ public class SettingsBaseActivity extends AppCompatActivity implements ActivityC
     }
 
     @Override
+    public void invalidateMenu() {
+        invalidateOptionsMenu();
+    }
+
+    @Override
     public boolean onCreateOptionsMenu(@NonNull Menu menu) {
         return super.onCreateOptionsMenu(menu);
     }

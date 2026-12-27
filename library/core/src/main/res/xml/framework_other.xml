@@ -33,12 +33,6 @@
             android:key="prefs_key_system_framework_disable_72h_verify"
             android:title="@string/system_framework_disable_72h_verify" />
 
-        <SwitchPreference
-            android:defaultValue="false"
-            android:summary="@string/system_ui_display_use_aosp_screenshot_desc"
-            android:title="@string/system_ui_display_use_aosp_screenshot"
-            android:key="prefs_key_system_ui_display_use_aosp_screenshot_enable" />
-
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/system_framework_core_title">
@@ -48,12 +42,6 @@
             android:key="prefs_key_system_framework_other_disable_gesture_monitor"
             android:summary="@string/system_framework_other_disable_gesture_monitor_desc"
             android:title="@string/system_framework_other_disable_gesture_monitor" />
-
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="prefs_key_system_framework_other_disable_thermal"
-            android:summary="@string/system_framework_other_disable_thermal_desc"
-            android:title="@string/system_framework_other_disable_thermal" />
 
         <SwitchPreference
             android:defaultValue="false"

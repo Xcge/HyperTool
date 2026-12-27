@@ -2,9 +2,10 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- 分组 1：递增模式与参数（按当前模式动态显隐有效参数） -->
     <PreferenceCategory
         android:key="cat_pace_mode"
-        android:title="递增模式">
+        android:title="递增模式与参数">
 
         <fan.preference.DropDownPreference
             android:defaultValue="手动"
@@ -13,38 +14,27 @@
             android:title="配速模式"
             app:entries="@array/step_modifier_pace_entries"
             app:entryValues="@array/step_modifier_pace_values" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        android:key="cat_manual"
-        android:title="手动递增">
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="step_cfg_random_enable"
             android:persistent="false"
-            android:summary="开启后按 A~B 区间随机递增，关闭则按固定步数递增"
             android:title="随机步数" />
 
         <Preference
             android:key="step_cfg_random_min"
             android:persistent="false"
-            android:title="随机步数下限 (A)" />
+            android:title="随机步数下限" />
 
         <Preference
             android:key="step_cfg_random_max"
             android:persistent="false"
-            android:title="随机步数上限 (B)" />
+            android:title="随机步数上限" />
 
         <Preference
             android:key="step_cfg_fixed_steps"
             android:persistent="false"
             android:title="固定步数" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        android:key="cat_follow"
-        android:title="倍数跟随">
 
         <Preference
             android:key="step_cfg_follow_mult"
@@ -57,9 +47,10 @@
             android:title="倍数模式目标步数" />
     </PreferenceCategory>
 
+    <!-- 分组 2：目标与写入节奏 -->
     <PreferenceCategory
         android:key="cat_target_interval"
-        android:title="目标与间隔">
+        android:title="目标与写入节奏">
 
         <Preference
             android:key="step_cfg_stop_target"
@@ -77,9 +68,10 @@
             android:title="写入间隔（秒）" />
     </PreferenceCategory>
 
+    <!-- 分组 3：时段、省电与日志 -->
     <PreferenceCategory
         android:key="cat_schedule_policy"
-        android:title="时段与策略">
+        android:title="时段、省电与日志">
 
         <Preference
             android:key="step_cfg_active_start"
@@ -95,34 +87,25 @@
             android:defaultValue="true"
             android:key="step_cfg_auto_restart_midnight"
             android:persistent="false"
-            android:summary="跨日 00:00 后自动恢复新一天计步"
             android:title="24 点后自动重新运行" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="step_cfg_screen_off_merge"
             android:persistent="false"
-            android:summary="息屏期间停止逐条写入，亮屏后一次性合并补写"
             android:title="息屏合并补写" />
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="step_cfg_merge_write"
             android:persistent="false"
-            android:summary="将多条欠账压缩为少量长记录，更省电"
             android:title="合并写入" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        android:key="cat_log"
-        android:title="日志">
 
         <SwitchPreference
             android:defaultValue="true"
             android:key="step_cfg_keep_log"
             android:persistent="false"
-            android:summary="关闭后跨日时自动清空历史运行日志"
-            android:title="是否保留日志" />
+            android:title="保留运行日志" />
     </PreferenceCategory>
 
 </PreferenceScreen>

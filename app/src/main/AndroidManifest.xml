@@ -123,6 +123,7 @@
         <activity
             android:name=".dashboard.SubSettings"
             android:exported="false"
+            android:theme="@style/SubSettingsTheme"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <activity
