@@ -24,8 +24,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.LinkAddress
 import android.net.MacAddress
 import android.net.wifi.WifiManager
+import java.net.InetAddress
 import android.os.BatteryManager
 import android.os.Binder
 import android.os.Handler
@@ -77,6 +79,9 @@ class NetworkManagerFramework : BaseHook() {
         private const val WIFI_AP_STATE_DISABLED = 11
         private const val WIFI_AP_STATE_ENABLED = 13
         private const val BFU_CACHE_FILE = "/data/system_de/0/hypertool_softap_bfu.json"
+        private const val KEY_STATIC_SUBNET_ENABLE = "net_mgr_static_subnet_enable"
+        private const val KEY_STATIC_SUBNET_CIDR = "net_mgr_static_subnet_cidr"
+        private const val DEFAULT_STATIC_SUBNET_CIDR = "192.168.43.1/24"
 
         private val RETRY_DELAYS_MS = longArrayOf(5_000L, 10_000L, 15_000L)
 
@@ -720,15 +725,23 @@ class NetworkManagerFramework : BaseHook() {
             null
         }
 
-        // 若携带未解锁阶段缓存的 SoftApConfiguration，优先通过 TetheringRequest.Builder.setSoftApConfiguration 直传
+        val staticSubnetEnabled = PrefsBridge.getBoolean(KEY_STATIC_SUBNET_ENABLE, false)
+        val staticSubnetCidr = PrefsBridge.getString(KEY_STATIC_SUBNET_CIDR, DEFAULT_STATIC_SUBNET_CIDR)
+
+        // 若携带未解锁阶段缓存的 SoftApConfiguration 或启用了固定热点网段，优先通过 TetheringRequest.Builder 下发
         var invoked = false
-        if (overrideSoftApConfig != null) {
+        if (overrideSoftApConfig != null || staticSubnetEnabled) {
             invoked = try {
                 val reqBuilderClass = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
                 val reqBuilder = reqBuilderClass.getConstructor(Int::class.javaPrimitiveType).newInstance(TETHERING_WIFI)
-                val softApCfgClass = Class.forName("android.net.wifi.SoftApConfiguration")
-                reqBuilderClass.getMethod("setSoftApConfiguration", softApCfgClass)
-                    .invoke(reqBuilder, overrideSoftApConfig)
+                if (overrideSoftApConfig != null) {
+                    val softApCfgClass = Class.forName("android.net.wifi.SoftApConfiguration")
+                    reqBuilderClass.getMethod("setSoftApConfiguration", softApCfgClass)
+                        .invoke(reqBuilder, overrideSoftApConfig)
+                }
+                if (staticSubnetEnabled) {
+                    applyStaticIpv4ToBuilder(reqBuilderClass, reqBuilder, staticSubnetCidr)
+                }
                 val request = reqBuilderClass.getMethod("build").invoke(reqBuilder)
                 val reqClass = Class.forName("android.net.TetheringManager\$TetheringRequest")
                 val method = tmClass.getMethod(
@@ -740,11 +753,13 @@ class NetworkManagerFramework : BaseHook() {
                 method.invoke(tetheringManager, request, workerExecutor, callbackProxy)
                 true
             } catch (t: Throwable) {
-                AndroidLog.w(LOG_TAG, "system", "startTethering with SoftApConfiguration failed, fallback to setSoftApConfiguration", t)
-                try {
-                    val wm = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                    if (wm != null) callMethod(wm, "setSoftApConfiguration", overrideSoftApConfig)
-                } catch (_: Throwable) {
+                AndroidLog.w(LOG_TAG, "system", "startTethering via TetheringRequest failed, fallback", t)
+                if (overrideSoftApConfig != null) {
+                    try {
+                        val wm = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                        if (wm != null) callMethod(wm, "setSoftApConfiguration", overrideSoftApConfig)
+                    } catch (_: Throwable) {
+                    }
                 }
                 false
             }
@@ -783,6 +798,63 @@ class NetworkManagerFramework : BaseHook() {
 
         val completed = latch.await(4500L, TimeUnit.MILLISECONDS)
         return if (completed) ok to msg else (true to "已下发启动指令")
+    }
+
+    private fun applyStaticIpv4ToBuilder(
+        reqBuilderClass: Class<*>,
+        reqBuilder: Any,
+        cidrRaw: String
+    ) {
+        val pair = parseStaticIpv4Pair(cidrRaw)
+        if (pair == null) {
+            AndroidLog.w(LOG_TAG, "system", "Invalid static subnet CIDR ignored: $cidrRaw")
+            return
+        }
+        try {
+            val linkAddrClass = LinkAddress::class.java
+            val localLink = createLinkAddress(pair.first, 24)
+            val clientLink = createLinkAddress(pair.second, 24)
+            reqBuilderClass.getMethod("setStaticIpv4Addresses", linkAddrClass, linkAddrClass)
+                .invoke(reqBuilder, localLink, clientLink)
+            AndroidLog.i(LOG_TAG, "system", "Applied static hotspot IPv4: local=${pair.first}/24 client=${pair.second}/24")
+        } catch (t: Throwable) {
+            AndroidLog.w(LOG_TAG, "system", "setStaticIpv4Addresses reflection failed, fallback to default subnet", t)
+        }
+    }
+
+    private fun createLinkAddress(ip: String, prefixLen: Int): LinkAddress {
+        val inet = InetAddress.getByName(ip)
+        return try {
+            val ctor = LinkAddress::class.java.getDeclaredConstructor(InetAddress::class.java, Int::class.javaPrimitiveType)
+            ctor.isAccessible = true
+            ctor.newInstance(inet, prefixLen)
+        } catch (_: Throwable) {
+            val ctor = LinkAddress::class.java.getDeclaredConstructor(String::class.java)
+            ctor.isAccessible = true
+            ctor.newInstance("$ip/$prefixLen")
+        }
+    }
+
+    private fun parseStaticIpv4Pair(cidrRaw: String): Pair<String, String>? {
+        val cleaned = cidrRaw.trim()
+        val parts = cleaned.split("/")
+        val ipPart = parts[0].trim()
+        val prefix = if (parts.size == 2) parts[1].trim().toIntOrNull() else 24
+        if (prefix != 24) return null
+        val octets = ipPart.split(".")
+        if (octets.size != 4) return null
+        val nums = octets.map { it.toIntOrNull() ?: return null }
+        if (nums.any { it !in 0..255 }) return null
+        val isPrivate = (nums[0] == 192 && nums[1] == 168) ||
+            (nums[0] == 10) ||
+            (nums[0] == 172 && nums[1] in 16..31)
+        if (!isPrivate) return null
+        val host = nums[3]
+        if (host !in 1..254) return null
+        val clientHost = if (host < 254) host + 1 else host - 1
+        val localIp = "${nums[0]}.${nums[1]}.${nums[2]}.$host"
+        val clientIp = "${nums[0]}.${nums[1]}.${nums[2]}.$clientHost"
+        return localIp to clientIp
     }
 
     private fun persistRealSoftApConfigToDe(context: Context) {
@@ -1015,6 +1087,8 @@ class NetworkManagerFramework : BaseHook() {
         root.put("apEnabled", active)
         root.put("lastBootTime", sLastBootTime)
         root.put("lastBootResult", sLastBootResult)
+        root.put("staticSubnetEnabled", PrefsBridge.getBoolean(KEY_STATIC_SUBNET_ENABLE, false))
+        root.put("staticSubnetCidr", PrefsBridge.getString(KEY_STATIC_SUBNET_CIDR, DEFAULT_STATIC_SUBNET_CIDR))
 
         val onlineArr = JSONArray()
         for (mac in sOnlineClientMacs) {

@@ -38,6 +38,9 @@ object NetHookBridge {
     const val KEY_BFU_AP_SECURITY_TYPE = "net_mgr_bfu_ap_security_type"
     const val KEY_BFU_AP_BAND = "net_mgr_bfu_ap_band"
     const val KEY_BFU_AP_HIDDEN = "net_mgr_bfu_ap_hidden"
+    const val KEY_STATIC_SUBNET_ENABLE = "net_mgr_static_subnet_enable"
+    const val KEY_STATIC_SUBNET_CIDR = "net_mgr_static_subnet_cidr"
+    const val DEFAULT_STATIC_SUBNET_CIDR = "192.168.43.1/24"
 
     private const val CMD_TIMEOUT_MS = 5_500L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -61,7 +64,9 @@ object NetHookBridge {
         val lastBootResult: String = "尚未触发",
         val onlineClients: List<String> = emptyList(),
         val blockedClients: List<String> = emptyList(),
-        val softApConfig: SoftApConfigSnapshot = SoftApConfigSnapshot()
+        val softApConfig: SoftApConfigSnapshot = SoftApConfigSnapshot(),
+        val staticSubnetEnabled: Boolean = false,
+        val staticSubnetCidr: String = DEFAULT_STATIC_SUBNET_CIDR
     )
 
     data class CommandResponse(
@@ -89,6 +94,41 @@ object NetHookBridge {
 
     fun isSkipLowBattery(): Boolean = PrefsBridge.getBoolean(KEY_BOOT_SKIP_LOW_BATTERY, true)
     fun setSkipLowBattery(enable: Boolean) = PrefsBridge.putByApp(KEY_BOOT_SKIP_LOW_BATTERY, enable)
+
+    fun isStaticSubnetEnabled(): Boolean = PrefsBridge.getBoolean(KEY_STATIC_SUBNET_ENABLE, false)
+    fun setStaticSubnetEnabled(enable: Boolean) = PrefsBridge.putByApp(KEY_STATIC_SUBNET_ENABLE, enable)
+
+    fun getStaticSubnetCidr(): String = PrefsBridge.getString(KEY_STATIC_SUBNET_CIDR, DEFAULT_STATIC_SUBNET_CIDR)
+        .ifBlank { DEFAULT_STATIC_SUBNET_CIDR }
+
+    fun setStaticSubnetCidr(cidr: String) {
+        val normalized = normalizeAndValidateStaticSubnet(cidr) ?: return
+        PrefsBridge.putByApp(KEY_STATIC_SUBNET_CIDR, normalized)
+    }
+
+    /**
+     * 校验私网固定热点网关 CIDR（仅允许 192.168.x.x/24、10.x.x.x/24 或 172.16-31.x.x/24）。
+     * 输入不带掩码时自动补齐 /24；非法输入返回 null。
+     */
+    fun normalizeAndValidateStaticSubnet(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split("/")
+        if (parts.size > 2) return null
+        val ipPart = parts[0].trim()
+        val prefix = if (parts.size == 2) parts[1].trim().toIntOrNull() else 24
+        if (prefix != 24) return null
+        val octets = ipPart.split(".")
+        if (octets.size != 4) return null
+        val nums = octets.map { it.toIntOrNull() ?: return null }
+        if (nums.any { it !in 0..255 }) return null
+        val isPrivate = (nums[0] == 192 && nums[1] == 168) ||
+            (nums[0] == 10) ||
+            (nums[0] == 172 && nums[1] in 16..31)
+        if (!isPrivate) return null
+        if (nums[3] !in 1..254) return null
+        return "${nums[0]}.${nums[1]}.${nums[2]}.${nums[3]}/24"
+    }
 
     // --- system_server 受控指令 ---
 
@@ -284,7 +324,9 @@ object NetHookBridge {
             lastBootResult = obj.optString("lastBootResult", "尚未触发"),
             onlineClients = online,
             blockedClients = blocked,
-            softApConfig = cfg
+            softApConfig = cfg,
+            staticSubnetEnabled = obj.optBoolean("staticSubnetEnabled", isStaticSubnetEnabled()),
+            staticSubnetCidr = obj.optString("staticSubnetCidr", getStaticSubnetCidr())
         )
     }
 }

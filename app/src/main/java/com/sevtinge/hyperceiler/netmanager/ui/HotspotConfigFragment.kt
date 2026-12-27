@@ -14,12 +14,14 @@ import fan.appcompat.app.AlertDialog
 import fan.preference.DropDownPreference
 
 /**
- * 开机自动启动热点策略配置页：
- * - 写入 PrefsBridge，供 system_server 在下次开机时读取；
- * - 展示最近一次开机自启触发日志。
+ * 热点与开机自启配置页：
+ * - 固定热点网段与网关 IP（TetheringRequest.Builder.setStaticIpv4Addresses）；
+ * - 开机自动启动热点策略与最近触发记录。
  */
 class HotspotConfigFragment : SettingsPreferenceFragment() {
 
+    private var prefStaticSubnetEnable: SwitchPreference? = null
+    private var prefStaticSubnetCidr: Preference? = null
     private var prefBootEnable: SwitchPreference? = null
     private var prefBootMode: DropDownPreference? = null
     private var prefBootDelay: Preference? = null
@@ -35,6 +37,8 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
     override fun initPrefs() {
         setTitle(R.string.net_mgr_entry_hotspot_cfg_title)
 
+        prefStaticSubnetEnable = findPreference("net_pref_static_subnet_enable")
+        prefStaticSubnetCidr = findPreference("net_pref_static_subnet_cidr")
         prefBootEnable = findPreference("net_pref_boot_enable")
         prefBootMode = findPreference("net_pref_boot_mode")
         prefBootDelay = findPreference("net_pref_boot_delay")
@@ -43,25 +47,60 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
         prefSkipLowBattery = findPreference("net_pref_skip_low_battery")
         prefBootLastLog = findPreference("net_pref_boot_last_log")
 
-        renderBootPrefs()
-        bindBootListeners()
+        renderPrefs()
+        bindListeners()
         loadHookSnapshot()
     }
 
-    private fun renderBootPrefs() {
+    private fun renderPrefs() {
         isLoading = true
+        val staticOn = NetHookBridge.isStaticSubnetEnabled()
+        prefStaticSubnetEnable?.isChecked = staticOn
+        prefStaticSubnetCidr?.summary = NetHookBridge.getStaticSubnetCidr()
+        prefStaticSubnetCidr?.isEnabled = staticOn
+
         prefBootEnable?.isChecked = NetHookBridge.isBootHotspotEnabled()
         val mode = NetHookBridge.getBootHotspotMode()
         prefBootMode?.value = mode
-        prefBootMode?.summary = if (mode == "immediate") "开机即开（BOOT_COMPLETED）" else "首次解锁后开（USER_UNLOCKED）"
-        prefBootDelay?.summary = "${NetHookBridge.getBootHotspotDelaySec()} 秒（建议 ≥ 15 秒，避让 Surfing 启动）"
+        prefBootMode?.summary = if (mode == "immediate") "开机即开" else "首次解锁后开"
+        prefBootDelay?.summary = "${NetHookBridge.getBootHotspotDelaySec()} 秒"
         prefSkipWifi?.isChecked = NetHookBridge.isSkipWifi()
         prefSkipNoMobile?.isChecked = NetHookBridge.isSkipNoMobile()
         prefSkipLowBattery?.isChecked = NetHookBridge.isSkipLowBattery()
         isLoading = false
     }
 
-    private fun bindBootListeners() {
+    private fun bindListeners() {
+        prefStaticSubnetEnable?.setOnPreferenceChangeListener { _, newValue ->
+            if (isLoading) return@setOnPreferenceChangeListener true
+            val enabled = newValue as? Boolean ?: false
+            NetHookBridge.setStaticSubnetEnabled(enabled)
+            prefStaticSubnetCidr?.isEnabled = enabled
+            if (enabled) {
+                showToast("已开启，下次启动热点生效")
+            }
+            true
+        }
+
+        prefStaticSubnetCidr?.setOnPreferenceClickListener {
+            showInputDialog(
+                title = "网关地址",
+                hint = "如 192.168.43.1/24 或 10.10.0.1/24",
+                initial = NetHookBridge.getStaticSubnetCidr(),
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            ) { text ->
+                val normalized = NetHookBridge.normalizeAndValidateStaticSubnet(text)
+                if (normalized == null) {
+                    showToast("仅支持私网 /24 网关（如 192.168.43.1/24）")
+                    return@showInputDialog
+                }
+                NetHookBridge.setStaticSubnetCidr(normalized)
+                prefStaticSubnetCidr?.summary = normalized
+                showToast("已保存，重启热点生效")
+            }
+            true
+        }
+
         prefBootEnable?.setOnPreferenceChangeListener { _, newValue ->
             if (isLoading) return@setOnPreferenceChangeListener true
             NetHookBridge.setBootHotspotEnabled(newValue as? Boolean ?: false)
@@ -72,7 +111,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
             if (isLoading) return@setOnPreferenceChangeListener true
             val mode = newValue?.toString() ?: "after_unlock"
             NetHookBridge.setBootHotspotMode(mode)
-            prefBootMode?.summary = if (mode == "immediate") "开机即开（BOOT_COMPLETED）" else "首次解锁后开（USER_UNLOCKED）"
+            prefBootMode?.summary = if (mode == "immediate") "开机即开" else "首次解锁后开"
             true
         }
 
@@ -80,6 +119,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
             val cur = NetHookBridge.getBootHotspotDelaySec().toString()
             showInputDialog(
                 title = "启动延迟（0 ~ 120 秒）",
+                hint = "建议 15 秒",
                 initial = cur,
                 inputType = InputType.TYPE_CLASS_NUMBER
             ) { text ->
@@ -89,7 +129,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
                     return@showInputDialog
                 }
                 NetHookBridge.setBootHotspotDelaySec(sec)
-                prefBootDelay?.summary = "$sec 秒（建议 ≥ 15 秒，避让 Surfing 启动）"
+                prefBootDelay?.summary = "$sec 秒"
             }
             true
         }
@@ -115,7 +155,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
         NetHookBridge.querySnapshotAsync(ctx) { snap ->
             if (!isAdded) return@querySnapshotAsync
             if (!snap.hookActive) {
-                prefBootLastLog?.summary = "系统框架 Hook 未激活（请勾选作用域并重启手机）"
+                prefBootLastLog?.summary = "Hook 未激活"
                 return@querySnapshotAsync
             }
             val timePrefix = if (snap.lastBootTime.isNotBlank()) "${snap.lastBootTime}\n" else ""
@@ -125,6 +165,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
 
     private fun showInputDialog(
         title: String,
+        hint: String,
         initial: String,
         inputType: Int,
         onConfirm: (String) -> Unit
@@ -132,6 +173,7 @@ class HotspotConfigFragment : SettingsPreferenceFragment() {
         val ctx = context ?: return
         val input = EditText(ctx).apply {
             this.inputType = inputType
+            this.hint = hint
             setText(initial)
             setSelection(text.length)
         }

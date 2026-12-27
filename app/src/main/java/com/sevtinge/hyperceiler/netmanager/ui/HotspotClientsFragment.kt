@@ -3,6 +3,8 @@ package com.sevtinge.hyperceiler.netmanager.ui
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
@@ -10,6 +12,9 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -20,28 +25,46 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
 import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge
+import com.sevtinge.hyperceiler.netmanager.core.NetQosManager
+import com.sevtinge.hyperceiler.netmanager.data.ClientAliasStore
 import com.sevtinge.hyperceiler.netmanager.data.NetDiagRepository
 import fan.appcompat.app.AlertDialog
 import fan.appcompat.app.AppCompatActivity
 import java.util.Locale
 
 /**
- * 热点在线设备与黑名单管控页：
- * - 在线设备 Tab：将 SoftApCallback 返回的在线 MAC 与本地只读 ip neigh 映射关联，补齐 IPv4 与状态，支持一键踢出并拉黑；
- * - 黑名单 Tab：展示 SoftApConfiguration.blockedClientList，支持一键解除拉黑。
+ * 热点在线设备与黑名单管控页（二期重构）：
+ * - 卡片减负：严格 2 行展示（备注名 + 彩色限速胶囊 / IP · MAC 尾段）；
+ * - 点击卡片弹出操作菜单：修改备注 / 设置限速 / 踢出并拉黑；
+ * - 限速弹窗提供横向快捷档位胶囊（不限速 / 500KB/s / 1MB/s / 2MB/s / 5MB/s）与上下行独立微调；
+ * - 热点重启后检测到已保存限速未生效时，顶部展示轻量化「一键恢复」条。
  */
 class HotspotClientsFragment : Fragment() {
 
     private var rootView: LinearLayout? = null
     private var tabOnline: TextView? = null
     private var tabBlocked: TextView? = null
+    private var restoreBar: LinearLayout? = null
+    private var restoreText: TextView? = null
+    private var btnRestore: TextView? = null
     private var hintTv: TextView? = null
     private var container: LinearLayout? = null
 
     private var showBlockedTab = false
     private var snapshot: NetHookBridge.HookSnapshot = NetHookBridge.HookSnapshot()
+    private var qosStatus: NetQosManager.QosStatus = NetQosManager.QosStatus()
     private var neighborMap: Map<String, NetDiagRepository.NeighborEntry> = emptyMap()
     private var hotspotIface: String = ""
+
+    private data class SpeedPreset(val label: String, val kbPerSec: Int)
+
+    private val speedPresets = listOf(
+        SpeedPreset("不限速", 0),
+        SpeedPreset("500KB/s", 500),
+        SpeedPreset("1MB/s", 1024),
+        SpeedPreset("2MB/s", 2048),
+        SpeedPreset("5MB/s", 5120)
+    )
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -61,6 +84,9 @@ class HotspotClientsFragment : Fragment() {
         rootView = view.findViewById(R.id.net_clients_root)
         tabOnline = view.findViewById(R.id.net_tab_online)
         tabBlocked = view.findViewById(R.id.net_tab_blocked)
+        restoreBar = view.findViewById(R.id.net_clients_restore_bar)
+        restoreText = view.findViewById(R.id.net_clients_restore_text)
+        btnRestore = view.findViewById(R.id.net_clients_btn_restore)
         hintTv = view.findViewById(R.id.net_clients_hint)
         container = view.findViewById(R.id.net_clients_container)
         applySafeInsets(view)
@@ -74,6 +100,16 @@ class HotspotClientsFragment : Fragment() {
             showBlockedTab = true
             updateTabStyle()
             renderList()
+        }
+        btnRestore?.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            restoreBar?.visibility = View.GONE
+            NetQosManager.restoreSavedLimitsAsync(ctx, hotspotIface) { res ->
+                if (!isAliveUi()) return@restoreSavedLimitsAsync
+                qosStatus = res.status
+                renderList()
+                showToast(res.message)
+            }
         }
 
         updateTabStyle()
@@ -136,6 +172,11 @@ class HotspotClientsFragment : Fragment() {
                 .filter { !it.ip.contains(":") }
                 .associateBy { it.mac.lowercase(Locale.ROOT) }
             renderList()
+            NetQosManager.queryStatusAsync(ctx, hotspotIface) { status ->
+                if (!isAliveUi()) return@queryStatusAsync
+                qosStatus = status
+                renderList()
+            }
         }
     }
 
@@ -156,14 +197,19 @@ class HotspotClientsFragment : Fragment() {
     }
 
     private fun renderList() {
+        val ctx = context ?: return
         val box = container ?: return
         box.removeAllViews()
 
         if (!snapshot.hookActive) {
+            restoreBar?.visibility = View.GONE
             hintTv?.text = getString(R.string.net_mgr_hook_inactive_hint)
             addEmptyCard(box, getString(R.string.net_mgr_hook_inactive_hint))
             return
         }
+
+        val aliases = ClientAliasStore.getAllAliases(ctx)
+        val limits = ClientAliasStore.getAllLimits(ctx)
 
         val blockedSet = snapshot.blockedClients.map { it.lowercase(Locale.ROOT) }.toSet()
         val mergedOnline = LinkedHashSet<String>()
@@ -181,7 +227,17 @@ class HotspotClientsFragment : Fragment() {
             }
         }
 
-        hintTv?.text = "在线 ${mergedOnline.size} 台 · 黑名单 ${snapshot.blockedClients.size} 台（SoftApCallback + ip neigh）"
+        val showRestore = !showBlockedTab && snapshot.apEnabled && qosStatus.needsRestore && mergedOnline.isNotEmpty()
+        restoreBar?.visibility = if (showRestore) View.VISIBLE else View.GONE
+        if (showRestore) {
+            restoreText?.text = "已保存 ${qosStatus.savedLimitCount} 台设备限速"
+        }
+
+        val limitActiveCount = limits.count { it.value.isActive }
+        val hintParts = mutableListOf("在线 ${mergedOnline.size} 台")
+        if (limitActiveCount > 0) hintParts.add("限速 $limitActiveCount 台")
+        hintParts.add("黑名单 ${snapshot.blockedClients.size} 台")
+        hintTv?.text = hintParts.joinToString(" · ")
 
         if (!showBlockedTab) {
             if (mergedOnline.isEmpty()) {
@@ -189,22 +245,29 @@ class HotspotClientsFragment : Fragment() {
                 return
             }
             for (mac in mergedOnline) {
-                val neigh = neighborMap[mac.lowercase(Locale.ROOT)]
-                val title = neigh?.ip?.takeIf { it.isNotBlank() } ?: mac.uppercase(Locale.ROOT)
-                val subtitle = buildString {
-                    append("MAC: ").append(mac.uppercase(Locale.ROOT))
-                    if (neigh != null) {
-                        append("\n接口: ").append(neigh.iface).append(" · 状态: ").append(neigh.state)
-                    }
+                val normMac = ClientAliasStore.normalizeMac(mac)
+                val alias = aliases[normMac].orEmpty()
+                val rule = limits[normMac] ?: ClientAliasStore.RateLimitRule()
+                val neigh = neighborMap[normMac]
+                val ip = neigh?.ip.orEmpty()
+                val primaryTitle = when {
+                    alias.isNotEmpty() -> alias
+                    ip.isNotEmpty() -> ip
+                    else -> normMac.uppercase(Locale.ROOT)
                 }
-                addClientCard(
+                val macTail = ClientAliasStore.shortMacSuffix(normMac)
+                val secondaryLine = when {
+                    ip.isNotEmpty() -> "$ip · $macTail"
+                    else -> normMac.uppercase(Locale.ROOT)
+                }
+                val limitBadge = ClientAliasStore.formatCapsuleText(rule)
+                addOnlineClientCard(
                     parent = box,
-                    title = title,
-                    subtitle = subtitle,
-                    actionText = getString(R.string.net_mgr_clients_kick_block),
-                    isDanger = true
+                    title = primaryTitle,
+                    subtitle = secondaryLine,
+                    limitBadge = limitBadge
                 ) {
-                    confirmAndBlock(mac)
+                    showOnlineDeviceActions(normMac, primaryTitle, ip, alias, rule)
                 }
             }
         } else {
@@ -213,24 +276,235 @@ class HotspotClientsFragment : Fragment() {
                 return
             }
             for (mac in snapshot.blockedClients) {
-                addClientCard(
+                val normMac = ClientAliasStore.normalizeMac(mac)
+                val alias = aliases[normMac].orEmpty()
+                val title = alias.ifBlank { normMac.uppercase(Locale.ROOT) }
+                val sub = if (alias.isNotBlank()) normMac.uppercase(Locale.ROOT) else "已禁止连接热点"
+                addBlockedClientCard(
                     parent = box,
-                    title = mac.uppercase(Locale.ROOT),
-                    subtitle = "已禁止连接本机热点",
-                    actionText = getString(R.string.net_mgr_clients_unblock),
-                    isDanger = false
-                ) {
-                    unblockMac(mac)
-                }
+                    title = title,
+                    subtitle = sub,
+                    onEditAlias = { showAliasDialog(normMac, alias) },
+                    onUnblock = { unblockMac(normMac) }
+                )
             }
         }
     }
 
-    private fun confirmAndBlock(mac: String) {
+    private fun showOnlineDeviceActions(
+        mac: String,
+        displayName: String,
+        ip: String,
+        currentAlias: String,
+        currentRule: ClientAliasStore.RateLimitRule
+    ) {
+        val ctx = context ?: return
+        val limitAction = if (currentRule.isActive) {
+            "调整限速（${ClientAliasStore.formatCapsuleText(currentRule)}）"
+        } else {
+            "设置限速"
+        }
+        val items = arrayOf("修改备注", limitAction, "踢出并拉黑")
+        AlertDialog.Builder(ctx)
+            .setTitle(displayName)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showAliasDialog(mac, currentAlias)
+                    1 -> showRateLimitDialog(mac, displayName, ip, currentRule)
+                    2 -> confirmAndBlock(mac, displayName)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAliasDialog(mac: String, currentAlias: String) {
+        val ctx = context ?: return
+        val input = EditText(ctx).apply {
+            hint = "如 MacBook、车机（留空清除）"
+            setText(currentAlias)
+            setSelection(text.length)
+            isSingleLine = true
+        }
+        val container = FrameLayout(ctx).apply {
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(
+                input,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("设备备注")
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                ClientAliasStore.setAlias(ctx, mac, input.text?.toString().orEmpty())
+                renderList()
+                showToast("备注已更新")
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showRateLimitDialog(
+        mac: String,
+        displayName: String,
+        ip: String,
+        currentRule: ClientAliasStore.RateLimitRule
+    ) {
+        val ctx = context ?: return
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+
+        val subHeader = TextView(ctx).apply {
+            text = if (ip.isNotEmpty()) "$displayName · $ip" else displayName
+            textSize = 12f
+            setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+            setPadding(0, 0, 0, dp(10))
+        }
+        content.addView(subHeader)
+
+        // 横向快捷档位胶囊行
+        val presetScroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+        val presetRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        presetScroll.addView(presetRow)
+        content.addView(presetScroll)
+
+        // 下行 / 上行独立微调输入框
+        val downEdit = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "不限速"
+            if (currentRule.isActive && currentRule.downKbps > 0) {
+                setText(currentRule.downKbps.toString())
+            }
+        }
+        val upEdit = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "不限速"
+            if (currentRule.isActive && currentRule.upKbps > 0) {
+                setText(currentRule.upKbps.toString())
+            }
+        }
+
+        val presetViews = mutableListOf<Pair<SpeedPreset, TextView>>()
+        fun updatePresetHighlight(selectedKb: Int?) {
+            for ((preset, tv) in presetViews) {
+                val active = selectedKb != null && preset.kbPerSec == selectedKb
+                if (active) {
+                    tv.setBackgroundResource(R.drawable.bg_step_btn_primary)
+                    tv.setTextColor(Color.WHITE)
+                } else {
+                    tv.setBackgroundResource(R.drawable.bg_step_capsule)
+                    tv.setTextColor(ctx.getColor(R.color.color_on_surface))
+                }
+            }
+        }
+
+        for (preset in speedPresets) {
+            val chip = TextView(ctx).apply {
+                text = preset.label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    if (preset.kbPerSec == 0) {
+                        downEdit.setText("")
+                        upEdit.setText("")
+                    } else {
+                        downEdit.setText(preset.kbPerSec.toString())
+                        // 快捷档位同步给一个合理的上行建议值（下行的一半，最低 256KB/s），用户可自由微调或清空
+                        val upVal = (preset.kbPerSec / 2).coerceAtLeast(256)
+                        upEdit.setText(upVal.toString())
+                    }
+                    updatePresetHighlight(preset.kbPerSec)
+                }
+            }
+            presetViews.add(preset to chip)
+            presetRow.addView(chip)
+        }
+
+        val initialMatch = if (!currentRule.isActive) 0 else currentRule.downKbps
+        updatePresetHighlight(initialMatch)
+
+        content.addView(buildLabeledInputRow("下行上限 (KB/s)", downEdit))
+        content.addView(buildLabeledInputRow("上行上限 (KB/s)", upEdit))
+
+        AlertDialog.Builder(ctx)
+            .setTitle("设备限速")
+            .setView(content)
+            .setPositiveButton("应用") { _, _ ->
+                val down = downEdit.text?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                val up = upEdit.text?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                val newRule = ClientAliasStore.RateLimitRule(
+                    downKbps = down,
+                    upKbps = up,
+                    enabled = down > 0 || up > 0
+                )
+                // 乐观更新本地存储并立即刷新列表
+                ClientAliasStore.setLimit(ctx, mac, newRule)
+                renderList()
+                NetQosManager.applySingleDeviceLimitAsync(ctx, mac, newRule, hotspotIface) { res ->
+                    if (!isAliveUi()) return@applySingleDeviceLimitAsync
+                    qosStatus = res.status
+                    if (!res.ok) {
+                        // 失败回滚原规则
+                        ClientAliasStore.setLimit(ctx, mac, currentRule)
+                    }
+                    renderList()
+                    showToast(res.message)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun buildLabeledInputRow(label: String, edit: EditText): LinearLayout {
+        val ctx = requireContext()
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            addView(
+                TextView(ctx).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(ctx.getColor(R.color.color_on_surface))
+                    layoutParams = LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+            )
+            addView(
+                edit.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+            )
+        }
+    }
+
+    private fun confirmAndBlock(mac: String, displayName: String) {
         val ctx = context ?: return
         AlertDialog.Builder(ctx)
-            .setTitle("踢出并拉黑设备")
-            .setMessage("确认将 $mac 踢出热点并加入黑名单？加入后该设备将无法重新连接。")
+            .setTitle("踢出并拉黑")
+            .setMessage("确认将「$displayName」移出热点并加入黑名单？")
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 NetHookBridge.blockClientAsync(ctx, mac) { resp ->
                     if (!isAliveUi()) return@blockClientAsync
@@ -253,13 +527,94 @@ class HotspotClientsFragment : Fragment() {
         }
     }
 
-    private fun addClientCard(
+    private fun addOnlineClientCard(
         parent: LinearLayout,
         title: String,
         subtitle: String,
-        actionText: String,
-        isDanger: Boolean,
-        onAction: () -> Unit
+        limitBadge: String,
+        onClick: () -> Unit
+    ) {
+        val ctx = requireContext()
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_step_card)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+            setOnClickListener { onClick() }
+        }
+
+        val infoCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val topRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(ctx).apply {
+            text = title
+            textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(ctx.getColor(R.color.color_on_surface))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        topRow.addView(titleTv)
+
+        if (limitBadge.isNotEmpty()) {
+            val badgeTv = TextView(ctx).apply {
+                text = limitBadge
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(ctx.getColor(R.color.textview_blue))
+                setBackgroundResource(R.drawable.bg_step_capsule)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            }
+            topRow.addView(badgeTv)
+        }
+
+        val subTv = TextView(ctx).apply {
+            text = subtitle
+            textSize = 12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+            setPadding(0, dp(3), 0, 0)
+        }
+
+        infoCol.addView(topRow)
+        infoCol.addView(subTv)
+
+        val arrowTv = TextView(ctx).apply {
+            text = "›"
+            textSize = 22f
+            setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+            setPadding(dp(10), 0, 0, 0)
+        }
+
+        card.addView(infoCol)
+        card.addView(arrowTv)
+        parent.addView(card)
+    }
+
+    private fun addBlockedClientCard(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        onEditAlias: () -> Unit,
+        onUnblock: () -> Unit
     ) {
         val ctx = requireContext()
         val card = LinearLayout(ctx).apply {
@@ -276,16 +631,21 @@ class HotspotClientsFragment : Fragment() {
         val infoCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onEditAlias() }
         }
         val titleTv = TextView(ctx).apply {
             text = title
             textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setTypeface(null, Typeface.BOLD)
             setTextColor(ctx.getColor(R.color.color_on_surface))
         }
         val subTv = TextView(ctx).apply {
             text = subtitle
             textSize = 12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
             setPadding(0, dp(3), 0, 0)
         }
@@ -293,13 +653,13 @@ class HotspotClientsFragment : Fragment() {
         infoCol.addView(subTv)
 
         val actionBtn = TextView(ctx).apply {
-            text = actionText
+            text = getString(R.string.net_mgr_clients_unblock)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setBackgroundResource(if (isDanger) R.drawable.bg_step_btn_danger else R.drawable.bg_step_btn_secondary)
-            setTextColor(if (isDanger) Color.parseColor("#FFE05A47") else ctx.getColor(R.color.textview_blue))
+            setBackgroundResource(R.drawable.bg_step_btn_secondary)
+            setTextColor(ctx.getColor(R.color.textview_blue))
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { onAction() }
+            setOnClickListener { onUnblock() }
         }
 
         card.addView(infoCol)

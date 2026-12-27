@@ -69,6 +69,17 @@ object NetOptManager {
         )
     }
 
+    /**
+     * 供「一键清理 HyperTool 网络规则」安全阀联动调用：若 netif_cpus 正在运行则停用并还原节点。
+     */
+    fun disableMasterIfRunningSync(): ActionResult {
+        return if (isDaemonRunningSync()) {
+            disableMasterSync()
+        } else {
+            ActionResult(ok = true, message = "")
+        }
+    }
+
     fun setLockCoresAsync(enable: Boolean, callback: (ActionResult) -> Unit) {
         NetRootShell.runSerialAsync(
             task = {

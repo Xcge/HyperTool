@@ -13,7 +13,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_step_card"
         android:orientation="horizontal"
         android:padding="6dp">
@@ -44,6 +44,45 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- 热点重启后限速一键恢复轻提示条（按需显示） -->
+    <LinearLayout
+        android:id="@+id/net_clients_restore_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_step_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/net_clients_restore_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="已保存限速未生效"
+            android:textColor="@color/color_on_surface"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/net_clients_btn_restore"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_step_btn_primary"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:text="一键恢复"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/net_clients_hint"
         android:layout_width="match_parent"
@@ -51,7 +90,7 @@
         android:layout_marginBottom="10dp"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"
-        android:text="数据来源：SoftApCallback 实时设备列表 + 本地只读 ip neigh 映射"
+        android:text="在线 0 台 · 黑名单 0 台"
         android:textColor="@color/color_on_surface_tertiary"
         android:textSize="12sp" />
 
