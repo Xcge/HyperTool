@@ -255,7 +255,8 @@ class StepModifierHomeFragment : Fragment() {
 
     private fun bootAndLoad() {
         val ctx = context ?: return
-        setBusy(true, getString(R.string.step_modifier_deploying))
+        // 静默初始化 Root 环境，不弹出顶部加载条避免界面跳动
+        setBusy(true)
         StepRepository.ensureReadyAndBootAsync(ctx) { boot ->
             if (!isAliveUi()) return@ensureReadyAndBootAsync
             hasBootedOnce = true
@@ -291,7 +292,8 @@ class StepModifierHomeFragment : Fragment() {
     }
 
     private fun refreshStatusOnly() {
-        setBusy(true, "正在同步步数状态…")
+        // 静默同步最新步数状态，不显示顶部加载横幅
+        setBusy(true)
         StepRepository.refreshStatusAsync { status, err ->
             if (!isAliveUi()) return@refreshStatusAsync
             setBusy(false)

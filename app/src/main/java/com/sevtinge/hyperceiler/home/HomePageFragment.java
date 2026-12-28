@@ -42,6 +42,7 @@ import com.sevtinge.hyperceiler.home.utils.HeaderManager;
 import com.sevtinge.hyperceiler.home.utils.IntentUtils;
 import com.sevtinge.hyperceiler.home.utils.SearchHistorySPUtils;
 import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge;
+import com.sevtinge.hyperceiler.netmanager.data.NetDiagRepository;
 import com.sevtinge.hyperceiler.search.SearchHelper;
 import com.sevtinge.hyperceiler.search.SearchResultAdapter;
 import com.sevtinge.hyperceiler.search.data.ModEntity;
@@ -669,8 +670,29 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
                     active = false;
                 } else if (snap.getApEnabled()) {
                     int online = snap.getOnlineClients().size();
-                    meta = online > 0 ? ("热点运行中 · " + online + " 台") : "热点运行中";
+                    long usedBytes = snap.getQuotaUsedBytes();
+                    String usedStr = NetHookBridge.INSTANCE.formatQuotaSize(usedBytes);
+                    meta = online > 0
+                        ? (online + " 台 · 已用 " + usedStr)
+                        : ("运行中 · 已用 " + usedStr);
                     active = true;
+                    if (usedBytes <= 0L) {
+                        NetDiagRepository.INSTANCE.collectHotspotTotalBytesAsync(fallbackBytes -> {
+                            if (fallbackBytes > 0L) {
+                                runOnUiThreadIfAlive(() -> {
+                                    if (mHeaderAdapter == null || mProxyAdapter == null) return;
+                                    String fbStr = NetHookBridge.INSTANCE.formatQuotaSize(fallbackBytes);
+                                    String fbMeta = online > 0
+                                        ? (online + " 台 · 已用 " + fbStr)
+                                        : ("运行中 · 已用 " + fbStr);
+                                    mHeaderAdapter.updateNetworkBento(fbMeta, true);
+                                    int p = mHeaderAdapter.findBentoPosition();
+                                    if (p >= 0) mProxyAdapter.updateItem(p);
+                                });
+                            }
+                            return kotlin.Unit.INSTANCE;
+                        });
+                    }
                 } else {
                     meta = "热点未开启";
                     active = false;

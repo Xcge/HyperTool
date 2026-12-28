@@ -90,6 +90,33 @@ public class SwitchManager {
     }
 
     /**
+     * ViewPager 滑动选页回调（不强制瞬移滑块，由 onPageScrolled 连续驱动）
+     */
+    public void setSelectedPositionFromPager(int position) {
+        if (mSwitchView != null) {
+            mSwitchView.setSelectedTabFromPager(position);
+        }
+    }
+
+    /**
+     * ViewPager 滑动过程中实时同步滑块位移
+     */
+    public void onPageScrolled(int position, float positionOffset) {
+        if (mSwitchView != null) {
+            mSwitchView.updateIndicatorByScroll(position, positionOffset);
+        }
+    }
+
+    /**
+     * ViewPager 滚动停止时兜底对齐滑块
+     */
+    public void settleIndicator(int position) {
+        if (mSwitchView != null) {
+            mSwitchView.settleIndicator(position);
+        }
+    }
+
+    /**
      * 外部控制选中：按 Menu ID
      */
     public void setSelectedItemId(int itemId, boolean notify) {

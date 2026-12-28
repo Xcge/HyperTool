@@ -2,8 +2,9 @@ package com.sevtinge.hyperceiler.netmanager.ui
 
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -13,12 +14,10 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.MenuProvider
@@ -27,7 +26,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.sevtinge.hyperceiler.R
-import com.sevtinge.hyperceiler.netmanager.core.NetClientQuotaManager
 import com.sevtinge.hyperceiler.netmanager.core.NetHookBridge
 import com.sevtinge.hyperceiler.netmanager.core.NetQosManager
 import com.sevtinge.hyperceiler.netmanager.data.ClientAliasStore
@@ -48,11 +46,8 @@ class HotspotClientsFragment : Fragment() {
     private var rootView: LinearLayout? = null
     private var tabOnline: TextView? = null
     private var tabBlocked: TextView? = null
-    private var quotaCard: LinearLayout? = null
-    private var quotaTitleTv: TextView? = null
-    private var quotaValueTv: TextView? = null
-    private var quotaBarWrap: View? = null
-    private var quotaBarFill: View? = null
+    private var trafficCard: LinearLayout? = null
+    private var trafficValueTv: TextView? = null
     private var restoreBar: LinearLayout? = null
     private var restoreText: TextView? = null
     private var btnRestore: TextView? = null
@@ -65,9 +60,20 @@ class HotspotClientsFragment : Fragment() {
     private var neighborMap: Map<String, NetDiagRepository.NeighborEntry> = emptyMap()
     private var stationMap: Map<String, NetDiagRepository.StationEntry> = emptyMap()
     private var hotspotIface: String = ""
+    private var hotspotTotalBytesFallback: Long = 0L
+
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val autoRefreshTicker = object : Runnable {
+        override fun run() {
+            if (!isAliveUi()) return
+            if (!showBlockedTab) {
+                refreshData()
+            }
+            refreshHandler.postDelayed(this, AUTO_REFRESH_INTERVAL_MS)
+        }
+    }
 
     private data class SpeedPreset(val label: String, val kbPerSec: Int)
-    private data class QuotaPreset(val label: String, val mb: Int)
 
     private val speedPresets = listOf(
         SpeedPreset("不限速", 0),
@@ -75,21 +81,6 @@ class HotspotClientsFragment : Fragment() {
         SpeedPreset("1MB/s", 1024),
         SpeedPreset("2MB/s", 2048),
         SpeedPreset("5MB/s", 5120)
-    )
-
-    private val overallQuotaPresets = listOf(
-        QuotaPreset("500MB", 500),
-        QuotaPreset("1GB", 1024),
-        QuotaPreset("2GB", 2048),
-        QuotaPreset("5GB", 5120)
-    )
-
-    private val deviceQuotaPresets = listOf(
-        QuotaPreset("不限", 0),
-        QuotaPreset("100MB", 100),
-        QuotaPreset("500MB", 500),
-        QuotaPreset("1GB", 1024),
-        QuotaPreset("2GB", 2048)
     )
 
     override fun onCreateView(
@@ -110,19 +101,14 @@ class HotspotClientsFragment : Fragment() {
         rootView = view.findViewById(R.id.net_clients_root)
         tabOnline = view.findViewById(R.id.net_tab_online)
         tabBlocked = view.findViewById(R.id.net_tab_blocked)
-        quotaCard = view.findViewById(R.id.net_clients_quota_card)
-        quotaTitleTv = view.findViewById(R.id.net_clients_quota_title)
-        quotaValueTv = view.findViewById(R.id.net_clients_quota_value)
-        quotaBarWrap = view.findViewById(R.id.net_clients_quota_bar_wrap)
-        quotaBarFill = view.findViewById(R.id.net_clients_quota_bar_fill)
+        trafficCard = view.findViewById(R.id.net_clients_traffic_card)
+        trafficValueTv = view.findViewById(R.id.net_clients_traffic_value)
         restoreBar = view.findViewById(R.id.net_clients_restore_bar)
         restoreText = view.findViewById(R.id.net_clients_restore_text)
         btnRestore = view.findViewById(R.id.net_clients_btn_restore)
         hintTv = view.findViewById(R.id.net_clients_hint)
         container = view.findViewById(R.id.net_clients_container)
         applySafeInsets(view)
-
-        quotaCard?.setOnClickListener { showOverallQuotaDialog() }
 
         tabOnline?.setOnClickListener {
             showBlockedTab = false
@@ -152,6 +138,13 @@ class HotspotClientsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         refreshData()
+        refreshHandler.removeCallbacks(autoRefreshTicker)
+        refreshHandler.postDelayed(autoRefreshTicker, AUTO_REFRESH_INTERVAL_MS)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        refreshHandler.removeCallbacks(autoRefreshTicker)
     }
 
     private fun setupMenu() {
@@ -206,6 +199,14 @@ class HotspotClientsFragment : Fragment() {
         NetDiagRepository.collectDiagAsync { bundle ->
             if (!isAliveUi()) return@collectDiagAsync
             hotspotIface = bundle.hotspotIface
+            hotspotTotalBytesFallback = if (bundle.hotspotIface.isNotEmpty() &&
+                bundle.trafficSample != null &&
+                bundle.trafficSample.iface == bundle.hotspotIface
+            ) {
+                (bundle.trafficSample.rxBytes + bundle.trafficSample.txBytes).coerceAtLeast(0L)
+            } else {
+                bundle.stations.sumOf { it.totalBytes }
+            }
             neighborMap = bundle.neighbors
                 .filter { !it.ip.contains(":") }
                 .associateBy { it.mac.lowercase(Locale.ROOT) }
@@ -242,18 +243,17 @@ class HotspotClientsFragment : Fragment() {
         box.removeAllViews()
 
         if (!snapshot.hookActive) {
-            quotaCard?.visibility = View.GONE
+            trafficCard?.visibility = View.GONE
             restoreBar?.visibility = View.GONE
             hintTv?.text = getString(R.string.net_mgr_hook_inactive_hint)
             addEmptyCard(box, getString(R.string.net_mgr_hook_inactive_hint))
             return
         }
 
-        renderOverallQuotaCard()
+        renderHotspotTrafficCard()
 
         val aliases = ClientAliasStore.getAllAliases(ctx)
         val limits = ClientAliasStore.getAllLimits(ctx)
-        val devQuotas = ClientAliasStore.getAllQuotas(ctx)
 
         val blockedSet = snapshot.blockedClients.map { it.lowercase(Locale.ROOT) }.toSet()
         val mergedOnline = LinkedHashSet<String>()
@@ -288,10 +288,8 @@ class HotspotClientsFragment : Fragment() {
         }
 
         val limitActiveCount = limits.count { it.value.isActive }
-        val quotaActiveCount = devQuotas.count { it.value.isActive }
         val hintParts = mutableListOf("在线 ${mergedOnline.size} 台")
         if (limitActiveCount > 0) hintParts.add("限速 $limitActiveCount 台")
-        if (quotaActiveCount > 0) hintParts.add("单设备配额 $quotaActiveCount 台")
         hintParts.add("黑名单 ${snapshot.blockedClients.size} 台")
         hintTv?.text = hintParts.joinToString(" · ")
 
@@ -304,7 +302,6 @@ class HotspotClientsFragment : Fragment() {
                 val normMac = ClientAliasStore.normalizeMac(mac)
                 val alias = aliases[normMac].orEmpty()
                 val rule = limits[normMac] ?: ClientAliasStore.RateLimitRule()
-                val qRule = devQuotas[normMac] ?: ClientAliasStore.DeviceQuotaRule()
                 val neigh = neighborMap[normMac]
                 val station = stationMap[normMac]
                 val ip = neigh?.ip.orEmpty()
@@ -315,11 +312,6 @@ class HotspotClientsFragment : Fragment() {
                 }
                 val macTail = ClientAliasStore.shortMacSuffix(normMac)
                 val stationBytes = station?.totalBytes ?: 0L
-                val devUsedBytes = if (qRule.isActive) {
-                    NetClientQuotaManager.computeDeviceUsedBytes(qRule, stationBytes)
-                } else {
-                    stationBytes
-                }
                 val secondaryParts = mutableListOf<String>()
                 if (ip.isNotEmpty()) {
                     secondaryParts.add("$ip · $macTail")
@@ -327,30 +319,17 @@ class HotspotClientsFragment : Fragment() {
                     secondaryParts.add(normMac.uppercase(Locale.ROOT))
                 }
                 if (station != null) {
-                    secondaryParts.add("已用 ${NetHookBridge.formatQuotaSize(devUsedBytes)}")
+                    secondaryParts.add("已用 ${NetHookBridge.formatQuotaSize(stationBytes)}")
                 }
                 val secondaryLine = secondaryParts.joinToString(" · ")
                 val limitBadge = ClientAliasStore.formatCapsuleText(rule)
-                val (quotaBadge, quotaExceeded) = if (qRule.isActive) {
-                    val exceeded = devUsedBytes >= qRule.limitBytes
-                    val label = if (exceeded) {
-                        "超额 ${NetHookBridge.formatQuotaLimitLabel(qRule.limitMb)}"
-                    } else {
-                        "限额 ${NetHookBridge.formatQuotaLimitLabel(qRule.limitMb)}"
-                    }
-                    label to exceeded
-                } else {
-                    "" to false
-                }
                 addOnlineClientCard(
                     parent = box,
                     title = primaryTitle,
                     subtitle = secondaryLine,
-                    limitBadge = limitBadge,
-                    quotaBadge = quotaBadge,
-                    quotaExceeded = quotaExceeded
+                    limitBadge = limitBadge
                 ) {
-                    showOnlineDeviceActions(normMac, primaryTitle, ip, alias, rule, qRule, stationBytes)
+                    showOnlineDeviceActions(normMac, primaryTitle, ip, alias, rule)
                 }
             }
         } else {
@@ -374,190 +353,23 @@ class HotspotClientsFragment : Fragment() {
         }
     }
 
-    private fun renderOverallQuotaCard() {
-        val card = quotaCard ?: return
+    private fun renderHotspotTrafficCard() {
+        val card = trafficCard ?: return
         if (showBlockedTab) {
             card.visibility = View.GONE
             return
         }
         card.visibility = View.VISIBLE
-        val enabled = NetHookBridge.isQuotaEnabled()
-        val limitMb = NetHookBridge.getQuotaLimitMb()
-        val limitBytes = limitMb.toLong() * 1024L * 1024L
-        if (!enabled) {
-            quotaTitleTv?.text = "热点整体流量配额"
-            quotaTitleTv?.setTextColor(requireContext().getColor(R.color.color_on_surface))
-            quotaValueTv?.text = "未开启 ›"
-            quotaValueTv?.setTextColor(requireContext().getColor(R.color.color_on_surface_tertiary))
-            quotaBarWrap?.visibility = View.GONE
+        if (!snapshot.apEnabled) {
+            trafficValueTv?.text = "—"
             return
         }
-
-        val usedBytes = snapshot.quotaUsedBytes.coerceAtLeast(0L)
-        val ratio = (usedBytes.toDouble() / limitBytes.coerceAtLeast(1L).toDouble()).toFloat().coerceIn(0f, 1f)
-        val exceeded = snapshot.quotaExceeded || usedBytes >= limitBytes
-        val actionTag = if (NetHookBridge.getQuotaAction() == NetHookBridge.QUOTA_ACTION_AUTO_STOP) "超额关热点" else "仅提示"
-
-        quotaTitleTv?.text = if (exceeded) "热点整体流量配额 · 已达上限" else "热点整体流量配额 · $actionTag"
-        quotaTitleTv?.setTextColor(
-            if (exceeded) Color.parseColor("#FFE05A47")
-            else requireContext().getColor(R.color.color_on_surface)
-        )
-        quotaValueTv?.text = "${NetHookBridge.formatQuotaSize(usedBytes)} / ${NetHookBridge.formatQuotaLimitLabel(limitMb)} ›"
-        quotaValueTv?.setTextColor(
-            if (exceeded) Color.parseColor("#FFE05A47")
-            else requireContext().getColor(R.color.textview_blue)
-        )
-
-        val wrap = quotaBarWrap ?: return
-        val fill = quotaBarFill ?: return
-        wrap.visibility = View.VISIBLE
-        val barColor = when {
-            exceeded -> Color.parseColor("#FFE05A47")
-            ratio >= 0.9f -> Color.parseColor("#FFE69A28")
-            else -> Color.parseColor("#FF2E7CF6")
+        val usedBytes = when {
+            snapshot.quotaUsedBytes > 0L -> snapshot.quotaUsedBytes
+            hotspotTotalBytesFallback > 0L -> hotspotTotalBytesFallback
+            else -> stationMap.values.sumOf { it.totalBytes }
         }
-        fill.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 3f * resources.displayMetrics.density
-            setColor(barColor)
-        }
-        wrap.post {
-            if (!isAliveUi()) return@post
-            val totalW = wrap.width
-            if (totalW > 0) {
-                val targetW = if (usedBytes > 0L) maxOf((totalW * ratio).toInt(), dp(4)) else 0
-                val lp = fill.layoutParams
-                if (lp.width != targetW) {
-                    lp.width = targetW
-                    fill.layoutParams = lp
-                }
-            }
-        }
-    }
-
-    private fun showOverallQuotaDialog() {
-        val ctx = context ?: return
-        val content = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(10), dp(18), dp(6))
-        }
-
-        val swRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        val swEnable = Switch(ctx).apply { isChecked = NetHookBridge.isQuotaEnabled() }
-        swRow.addView(
-            TextView(ctx).apply {
-                text = "启用整体单次流量配额"
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(ctx.getColor(R.color.color_on_surface))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-        )
-        swRow.addView(swEnable)
-        content.addView(swRow)
-
-        val presetScroll = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        val presetRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        presetScroll.addView(presetRow)
-        content.addView(presetScroll)
-
-        val limitEdit = EditText(ctx).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "如 500、1024、2048"
-            setText(NetHookBridge.getQuotaLimitMb().toString())
-        }
-
-        val presetViews = mutableListOf<Pair<QuotaPreset, TextView>>()
-        fun highlight(selectedMb: Int?) {
-            for ((p, tv) in presetViews) {
-                val active = selectedMb != null && p.mb == selectedMb
-                if (active) {
-                    tv.setBackgroundResource(R.drawable.bg_step_btn_primary)
-                    tv.setTextColor(Color.WHITE)
-                } else {
-                    tv.setBackgroundResource(R.drawable.bg_step_capsule)
-                    tv.setTextColor(ctx.getColor(R.color.color_on_surface))
-                }
-            }
-        }
-        for (p in overallQuotaPresets) {
-            val chip = TextView(ctx).apply {
-                text = p.label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
-                setOnClickListener {
-                    swEnable.isChecked = true
-                    limitEdit.setText(p.mb.toString())
-                    highlight(p.mb)
-                }
-            }
-            presetViews.add(p to chip)
-            presetRow.addView(chip)
-        }
-        highlight(NetHookBridge.getQuotaLimitMb())
-
-        content.addView(buildLabeledInputRow("配额上限 (MB)", limitEdit))
-
-        val cbAutoStop = CheckBox(ctx).apply {
-            text = "超额后自动关闭热点"
-            isChecked = NetHookBridge.getQuotaAction() == NetHookBridge.QUOTA_ACTION_AUTO_STOP
-            setTextColor(ctx.getColor(R.color.color_on_surface))
-        }
-        content.addView(cbAutoStop)
-
-        AlertDialog.Builder(ctx)
-            .setTitle("热点整体流量配额")
-            .setView(content)
-            .setPositiveButton("保存") { _, _ ->
-                val enable = swEnable.isChecked
-                val mb = limitEdit.text?.toString()?.trim()?.toIntOrNull()
-                if (enable && (mb == null || mb !in 1..1048576)) {
-                    showToast("请输入 1 ~ 1048576 之间的整数（MB）")
-                    return@setPositiveButton
-                }
-                NetHookBridge.setQuotaEnabled(enable)
-                if (mb != null && mb in 1..1048576) {
-                    NetHookBridge.setQuotaLimitMb(mb)
-                }
-                NetHookBridge.setQuotaAction(
-                    if (cbAutoStop.isChecked) NetHookBridge.QUOTA_ACTION_AUTO_STOP
-                    else NetHookBridge.QUOTA_ACTION_NOTIFY
-                )
-                refreshData()
-                showToast(if (enable) "已保存整体配额" else "已关闭整体配额")
-            }
-            .setNeutralButton("重置计数") { _, _ ->
-                NetHookBridge.resetQuotaAsync(ctx) { resp ->
-                    if (!isAliveUi()) return@resetQuotaAsync
-                    snapshot = resp.snapshot
-                    renderList()
-                    showToast(resp.message.ifBlank { "已重置本次流量计数" })
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        trafficValueTv?.text = NetHookBridge.formatQuotaSize(usedBytes)
     }
 
     private fun showOnlineDeviceActions(
@@ -565,9 +377,7 @@ class HotspotClientsFragment : Fragment() {
         displayName: String,
         ip: String,
         currentAlias: String,
-        currentRule: ClientAliasStore.RateLimitRule,
-        currentQuota: ClientAliasStore.DeviceQuotaRule,
-        stationTotalBytes: Long
+        currentRule: ClientAliasStore.RateLimitRule
     ) {
         val ctx = context ?: return
         val limitAction = if (currentRule.isActive) {
@@ -575,179 +385,18 @@ class HotspotClientsFragment : Fragment() {
         } else {
             "设置限速"
         }
-        val quotaAction = if (currentQuota.isActive) {
-            "调整流量配额（${NetHookBridge.formatQuotaLimitLabel(currentQuota.limitMb)}）"
-        } else {
-            "设置流量配额"
-        }
-        val items = arrayOf("修改备注", limitAction, quotaAction, "踢出并拉黑")
+        val items = arrayOf("修改备注", limitAction, "踢出并拉黑")
         AlertDialog.Builder(ctx)
             .setTitle(displayName)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showAliasDialog(mac, currentAlias)
                     1 -> showRateLimitDialog(mac, displayName, ip, currentRule)
-                    2 -> showDeviceQuotaDialog(mac, displayName, ip, currentQuota, stationTotalBytes)
-                    3 -> confirmAndBlock(mac, displayName)
+                    2 -> confirmAndBlock(mac, displayName)
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-    }
-
-    private fun showDeviceQuotaDialog(
-        mac: String,
-        displayName: String,
-        ip: String,
-        currentQuota: ClientAliasStore.DeviceQuotaRule,
-        stationTotalBytes: Long
-    ) {
-        val ctx = context ?: return
-        val content = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(6))
-        }
-
-        val usedBytes = if (currentQuota.isActive) {
-            NetClientQuotaManager.computeDeviceUsedBytes(currentQuota, stationTotalBytes)
-        } else {
-            stationTotalBytes
-        }
-        content.addView(
-            TextView(ctx).apply {
-                text = buildString {
-                    append(if (ip.isNotEmpty()) "$displayName · $ip" else displayName)
-                    if (stationTotalBytes > 0L) {
-                        append("\n当前已用：").append(NetHookBridge.formatQuotaSize(usedBytes))
-                    }
-                }
-                textSize = 12f
-                setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
-                setPadding(0, 0, 0, dp(10))
-            }
-        )
-
-        val presetScroll = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        val presetRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        presetScroll.addView(presetRow)
-        content.addView(presetScroll)
-
-        val limitEdit = EditText(ctx).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "留空或 0 表示不限额"
-            if (currentQuota.isActive) {
-                setText(currentQuota.limitMb.toString())
-            }
-        }
-
-        val presetViews = mutableListOf<Pair<QuotaPreset, TextView>>()
-        fun highlight(selectedMb: Int?) {
-            for ((p, tv) in presetViews) {
-                val active = selectedMb != null && p.mb == selectedMb
-                if (active) {
-                    tv.setBackgroundResource(R.drawable.bg_step_btn_primary)
-                    tv.setTextColor(Color.WHITE)
-                } else {
-                    tv.setBackgroundResource(R.drawable.bg_step_capsule)
-                    tv.setTextColor(ctx.getColor(R.color.color_on_surface))
-                }
-            }
-        }
-        for (p in deviceQuotaPresets) {
-            val chip = TextView(ctx).apply {
-                text = p.label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
-                setOnClickListener {
-                    if (p.mb == 0) {
-                        limitEdit.setText("")
-                    } else {
-                        limitEdit.setText(p.mb.toString())
-                    }
-                    highlight(p.mb)
-                }
-            }
-            presetViews.add(p to chip)
-            presetRow.addView(chip)
-        }
-        highlight(if (currentQuota.isActive) currentQuota.limitMb else 0)
-
-        content.addView(buildLabeledInputRow("配额上限 (MB)", limitEdit))
-
-        val cbBlockOnExceed = CheckBox(ctx).apply {
-            text = "超额后自动断网"
-            isChecked = if (currentQuota.isActive) currentQuota.blockOnExceed else true
-            setTextColor(ctx.getColor(R.color.color_on_surface))
-        }
-        content.addView(cbBlockOnExceed)
-
-        val builder = AlertDialog.Builder(ctx)
-            .setTitle("单设备流量配额")
-            .setView(content)
-            .setPositiveButton("应用") { _, _ ->
-                val mb = limitEdit.text?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-                val newRule = if (mb <= 0) {
-                    ClientAliasStore.DeviceQuotaRule(enabled = false)
-                } else {
-                    // 首次为该设备启用配额时，以当前已累计字节为基线重新起算
-                    val base = if (currentQuota.isActive) currentQuota.baseBytes else stationTotalBytes
-                    ClientAliasStore.DeviceQuotaRule(
-                        limitMb = mb,
-                        blockOnExceed = cbBlockOnExceed.isChecked,
-                        enabled = true,
-                        baseBytes = base
-                    )
-                }
-                ClientAliasStore.setQuota(ctx, mac, newRule)
-                renderList()
-                NetClientQuotaManager.syncDeviceQuotasAsync(
-                    ctx,
-                    hotspotIface,
-                    neighborMap,
-                    stationMap
-                ) { res ->
-                    if (!isAliveUi()) return@syncDeviceQuotasAsync
-                    if (!res.ok && newRule.isActive && newRule.blockOnExceed) {
-                        ClientAliasStore.setQuota(ctx, mac, newRule.copy(blockOnExceed = false))
-                    }
-                    renderList()
-                    showToast(res.message)
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-
-        if (currentQuota.isActive) {
-            builder.setNeutralButton("重置计数") { _, _ ->
-                val resetRule = currentQuota.copy(baseBytes = stationTotalBytes)
-                ClientAliasStore.setQuota(ctx, mac, resetRule)
-                renderList()
-                NetClientQuotaManager.syncDeviceQuotasAsync(
-                    ctx,
-                    hotspotIface,
-                    neighborMap,
-                    stationMap
-                ) { res ->
-                    if (!isAliveUi()) return@syncDeviceQuotasAsync
-                    renderList()
-                    showToast("已重置该设备流量计数")
-                }
-            }
-        }
-        builder.show()
     }
 
     private fun showAliasDialog(mac: String, currentAlias: String) {
@@ -964,8 +613,6 @@ class HotspotClientsFragment : Fragment() {
         title: String,
         subtitle: String,
         limitBadge: String,
-        quotaBadge: String = "",
-        quotaExceeded: Boolean = false,
         onClick: () -> Unit
     ) {
         val ctx = requireContext()
@@ -1017,25 +664,6 @@ class HotspotClientsFragment : Fragment() {
                 ).apply { marginStart = dp(6) }
             }
             topRow.addView(badgeTv)
-        }
-
-        if (quotaBadge.isNotEmpty()) {
-            val qTv = TextView(ctx).apply {
-                text = quotaBadge
-                textSize = 11f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(
-                    if (quotaExceeded) Color.parseColor("#FFE05A47")
-                    else Color.parseColor("#FFE69A28")
-                )
-                setBackgroundResource(R.drawable.bg_step_capsule)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(6) }
-            }
-            topRow.addView(qTv)
         }
 
         val subTv = TextView(ctx).apply {
@@ -1145,5 +773,6 @@ class HotspotClientsFragment : Fragment() {
 
     companion object {
         private const val MENU_REFRESH = 2002
+        private const val AUTO_REFRESH_INTERVAL_MS = 3_000L
     }
 }

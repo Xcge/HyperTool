@@ -307,6 +307,14 @@ public class SwitchView extends HyperCardView {
     }
 
     public void setSelectedTab(int position, boolean notify) {
+        setSelectedTab(position, notify, true);
+    }
+
+    public void setSelectedTabFromPager(int position) {
+        setSelectedTab(position, false, false);
+    }
+
+    private void setSelectedTab(int position, boolean notify, boolean updateIndicator) {
         if (position < 0 || position >= mItemViews.size()) return;
         mSelectedPosition = position;
 
@@ -324,12 +332,53 @@ public class SwitchView extends HyperCardView {
             }
         }
 
-        if (isCapsule) {
+        if (isCapsule && updateIndicator) {
             moveIndicator(position, notify);
         }
 
         if (notify && mInternalListener != null) {
             mInternalListener.onSwitchChange(position, (int) mItemViews.get(position).getTag());
+        }
+    }
+
+    /** 跟随 ViewPager 滑动进度实时更新滑块位置（与点击切换无缝衔接） */
+    public void updateIndicatorByScroll(int position, float positionOffset) {
+        if (mCurrentStyle != NavigationStyle.CAPSULE_ICON || mIndicator == null) return;
+        int tabCount = mItemViews.size();
+        if (tabCount <= 0) return;
+        int parentW = getWidth();
+        int parentH = getHeight();
+        if (parentW <= 0 || parentH <= 0) return;
+
+        int tabW = parentW / tabCount;
+        ensureIndicatorGeometry(tabW, parentH);
+
+        float clamped = Math.max(0f, Math.min(tabCount - 1f, position + positionOffset));
+        float targetX = clamped * tabW + dpToPx(4);
+        mIndicator.animate().cancel();
+        if (mIndicator.getVisibility() != View.VISIBLE) {
+            mIndicator.setVisibility(View.VISIBLE);
+        }
+        mIndicator.setTranslationX(targetX);
+    }
+
+    /** 滑动结束静止时确保滑块精准对齐当前页 */
+    public void settleIndicator(int position) {
+        if (mCurrentStyle != NavigationStyle.CAPSULE_ICON) return;
+        moveIndicator(position, false);
+    }
+
+    private void ensureIndicatorGeometry(int tabW, int parentH) {
+        int indicatorW = tabW - dpToPx(8);
+        int indicatorH = parentH - dpToPx(10);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
+        if (lp.width != indicatorW || lp.height != indicatorH) {
+            lp.width = indicatorW;
+            lp.height = indicatorH;
+            mIndicator.setLayoutParams(lp);
+            if (mIndicator.getBackground() instanceof GradientDrawable gd) {
+                gd.setCornerRadius(indicatorH / 2f);
+            }
         }
     }
 
@@ -345,17 +394,9 @@ public class SwitchView extends HyperCardView {
         }
         // 每个 tab 等宽，滑块比 tab 略窄、上下留白
         int tabW = parentW / tabCount;
-        int indicatorW = tabW - dpToPx(8);
-        int indicatorH = parentH - dpToPx(10);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
-        lp.width = indicatorW;
-        lp.height = indicatorH;
-        mIndicator.setLayoutParams(lp);
-        // 药丸圆角 = 滑块高度一半（文件管理器 active indicator 是完整胶囊，不是圆角矩形）
-        if (mIndicator.getBackground() instanceof GradientDrawable gd) {
-            gd.setCornerRadius(indicatorH / 2f);
-        }
+        ensureIndicatorGeometry(tabW, parentH);
         float targetX = position * tabW + dpToPx(4);
+        mIndicator.animate().cancel();
         mIndicator.setVisibility(View.VISIBLE);
         if (animate) {
             mIndicator.animate().translationX(targetX).setDuration(220).start();

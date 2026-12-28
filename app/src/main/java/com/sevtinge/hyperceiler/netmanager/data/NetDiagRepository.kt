@@ -75,6 +75,24 @@ object NetDiagRepository {
         )
     }
 
+    fun collectHotspotTotalBytesAsync(callback: (Long) -> Unit) {
+        NetRootShell.runSerialAsync(
+            task = {
+                val res = NetRootShell.execSync(
+                    "AP_IF=$(ip -o -4 addr show 2>/dev/null | awk '\$2 ~ /^(wlan2|swlan|ap|softap|wlan1)/ {sub(/@.*/, \"\", \$2); print \$2; exit}'); " +
+                        "if [ -n \"\$AP_IF\" ]; then cat /proc/net/dev 2>/dev/null | grep -E \"^ *\$AP_IF:\"; fi"
+                )
+                val line = res.stdout.lines().firstOrNull { it.contains(':') } ?: return@runSerialAsync 0L
+                val cols = line.substringAfter(':').trim().split(Regex("\\s+"))
+                if (cols.size < 10) return@runSerialAsync 0L
+                val rx = cols[0].toLongOrNull() ?: 0L
+                val tx = cols[8].toLongOrNull() ?: 0L
+                (rx + tx).coerceAtLeast(0L)
+            },
+            onComplete = callback
+        )
+    }
+
     fun collectNeighborsAsync(callback: (Map<String, NeighborEntry>) -> Unit) {
         NetRootShell.runSerialAsync(
             task = {

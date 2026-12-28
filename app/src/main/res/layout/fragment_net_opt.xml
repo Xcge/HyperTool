@@ -54,19 +54,26 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/net_opt_cluster_info"
+                android:id="@+id/net_opt_bound_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="CPU 调频簇：检测中…"
-                android:textColor="@color/color_on_surface"
-                android:textSize="13sp" />
+                android:layout_marginTop="12dp"
+                android:text="已绑定核心"
+                android:textColor="@color/color_on_surface_tertiary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/net_opt_bound_cores_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
 
             <TextView
                 android:id="@+id/net_opt_irq_info"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="10dp"
                 android:text="中断均衡：—"
                 android:textColor="@color/color_on_surface_tertiary"
                 android:textSize="12sp" />

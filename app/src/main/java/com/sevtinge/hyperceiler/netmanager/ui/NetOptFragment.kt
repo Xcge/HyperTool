@@ -3,6 +3,9 @@ package com.sevtinge.hyperceiler.netmanager.ui
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -34,7 +37,8 @@ class NetOptFragment : Fragment() {
 
     private var scrollView: NestedScrollView? = null
     private var statusCapsule: TextView? = null
-    private var clusterInfoTv: TextView? = null
+    private var boundTitleTv: TextView? = null
+    private var boundCoresContainer: LinearLayout? = null
     private var irqInfoTv: TextView? = null
     private var switchMaster: SlidingButton? = null
     private var switchLockCores: SlidingButton? = null
@@ -43,6 +47,21 @@ class NetOptFragment : Fragment() {
 
     private var isUpdatingUi = false
     private var isBusy = false
+
+    private val freqHandler = Handler(Looper.getMainLooper())
+    private val freqTicker = object : Runnable {
+        override fun run() {
+            if (!isAliveUi()) return
+            if (!isBusy) {
+                NetOptManager.queryStatusAsync { status ->
+                    if (isAliveUi() && !isBusy) {
+                        renderStatus(status)
+                    }
+                }
+            }
+            freqHandler.postDelayed(this, FREQ_POLL_INTERVAL_MS)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -61,7 +80,8 @@ class NetOptFragment : Fragment() {
         setupMenu()
         scrollView = view.findViewById(R.id.net_opt_scroll)
         statusCapsule = view.findViewById(R.id.net_opt_status_capsule)
-        clusterInfoTv = view.findViewById(R.id.net_opt_cluster_info)
+        boundTitleTv = view.findViewById(R.id.net_opt_bound_title)
+        boundCoresContainer = view.findViewById(R.id.net_opt_bound_cores_container)
         irqInfoTv = view.findViewById(R.id.net_opt_irq_info)
         switchMaster = view.findViewById(R.id.net_opt_switch_master)
         switchLockCores = view.findViewById(R.id.net_opt_switch_lock_cores)
@@ -75,6 +95,17 @@ class NetOptFragment : Fragment() {
         applySafeInsets(view)
         bindListeners()
         refreshStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        freqHandler.removeCallbacks(freqTicker)
+        freqHandler.postDelayed(freqTicker, FREQ_POLL_INTERVAL_MS)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        freqHandler.removeCallbacks(freqTicker)
     }
 
     private fun setupMenu() {
@@ -175,7 +206,8 @@ class NetOptFragment : Fragment() {
         if (!status.rootAvailable) {
             statusCapsule?.text = "无 Root"
             statusCapsule?.setTextColor(Color.parseColor("#FFE05A47"))
-            clusterInfoTv?.text = status.error.ifBlank { "需要授予 Root 权限" }
+            boundTitleTv?.text = "已绑定核心"
+            renderBoundCoresPlaceholder(status.error.ifBlank { "需要授予 Root 权限" })
             irqInfoTv?.text = "中断均衡：—"
             switchMaster?.isChecked = false
             switchLockCores?.isChecked = status.lockCoresEnabled
@@ -188,12 +220,19 @@ class NetOptFragment : Fragment() {
         if (status.running) {
             statusCapsule?.text = "运行中 · PID ${status.pid}"
             statusCapsule?.setTextColor(Color.parseColor("#FF25C26E"))
+            boundTitleTv?.text = "已绑定核心（实时频率）"
+            renderBoundCores(status.boundCores, active = true)
         } else {
             statusCapsule?.text = "未运行"
             statusCapsule?.setTextColor(Color.parseColor("#FF808080"))
+            boundTitleTv?.text = "待绑定核心"
+            if (status.boundCores.isEmpty()) {
+                renderBoundCoresPlaceholder("未检测到可绑定核心")
+            } else {
+                renderBoundCores(status.boundCores, active = false)
+            }
         }
 
-        clusterInfoTv?.text = "CPU 调频簇：${status.cpuClusterInfo}"
         irqInfoTv?.text = if (status.irqbalanceStopped) {
             "中断均衡：已暂停"
         } else {
@@ -205,6 +244,122 @@ class NetOptFragment : Fragment() {
         switchBootAuto?.isChecked = status.bootAutoEnabled
         renderUsbInterfaces(status.usbInterfaces)
         isUpdatingUi = false
+    }
+
+    private fun renderBoundCoresPlaceholder(message: String) {
+        val box = boundCoresContainer ?: return
+        box.removeAllViews()
+        val ctx = requireContext()
+        val tv = TextView(ctx).apply {
+            text = message
+            textSize = 13f
+            setTextColor(ctx.getColor(R.color.color_on_surface_tertiary))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundResource(R.drawable.bg_step_capsule)
+        }
+        box.addView(
+            tv,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    private fun renderBoundCores(cores: List<NetOptManager.BoundCoreInfo>, active: Boolean) {
+        val box = boundCoresContainer ?: return
+        box.removeAllViews()
+        val ctx = requireContext()
+        if (cores.isEmpty()) {
+            renderBoundCoresPlaceholder(if (active) "已运行，等待核心状态同步" else "未检测到可绑定核心")
+            return
+        }
+
+        val cols = if (cores.size == 1) 1 else 2
+        val chunks = cores.chunked(cols)
+        chunks.forEachIndexed { rowIdx, rowItems ->
+            val rowLayout = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = dp(8)
+                }
+            }
+
+            rowItems.forEachIndexed { colIdx, core ->
+                val tile = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.bg_step_capsule)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply {
+                        if (colIdx > 0) marginStart = dp(8)
+                    }
+                }
+
+                val headerRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val dot = View(ctx).apply {
+                    setBackgroundResource(if (active) R.drawable.bg_ht_dot_green else R.drawable.bg_ht_dot_gray)
+                    layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                        marginEnd = dp(6)
+                    }
+                }
+                val coreNameTv = TextView(ctx).apply {
+                    text = "CPU ${core.cpuId}"
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(ctx.getColor(R.color.color_on_surface))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                }
+                val stateTagTv = TextView(ctx).apply {
+                    text = if (active) "已绑定" else "未绑定"
+                    textSize = 11f
+                    setTextColor(
+                        if (active) Color.parseColor("#FF25C26E")
+                        else ctx.getColor(R.color.color_on_surface_tertiary)
+                    )
+                }
+                headerRow.addView(dot)
+                headerRow.addView(coreNameTv)
+                headerRow.addView(stateTagTv)
+
+                val freqTv = TextView(ctx).apply {
+                    text = NetOptManager.formatFreqKhz(core.currentFreqKhz)
+                    textSize = 18f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(
+                        if (active) ctx.getColor(R.color.textview_blue)
+                        else ctx.getColor(R.color.color_on_surface)
+                    )
+                    setPadding(0, dp(4), 0, 0)
+                }
+
+                tile.addView(headerRow)
+                tile.addView(freqTv)
+                rowLayout.addView(tile)
+            }
+
+            if (cols == 2 && rowItems.size == 1) {
+                rowLayout.addView(
+                    View(ctx),
+                    LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(8) }
+                )
+            }
+
+            box.addView(rowLayout)
+        }
     }
 
     private fun renderUsbInterfaces(list: List<NetOptManager.UsbNetInterface>) {
@@ -267,5 +422,6 @@ class NetOptFragment : Fragment() {
     companion object {
         private const val MENU_HELP = 2006
         private const val MENU_REFRESH = 2003
+        private const val FREQ_POLL_INTERVAL_MS = 2_000L
     }
 }

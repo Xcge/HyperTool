@@ -31,6 +31,12 @@ object NetOptManager {
         val rpsCpus: String
     )
 
+    data class BoundCoreInfo(
+        val cpuId: Int,
+        val currentFreqKhz: Long,
+        val maxFreqKhz: Long
+    )
+
     data class NetOptStatus(
         val rootAvailable: Boolean,
         val running: Boolean,
@@ -38,10 +44,19 @@ object NetOptManager {
         val irqbalanceStopped: Boolean,
         val lockCoresEnabled: Boolean,
         val bootAutoEnabled: Boolean,
-        val cpuClusterInfo: String,
-        val usbInterfaces: List<UsbNetInterface>,
+        val boundCores: List<BoundCoreInfo> = emptyList(),
+        val usbInterfaces: List<UsbNetInterface> = emptyList(),
         val error: String = ""
     )
+
+    fun formatFreqKhz(khz: Long): String {
+        if (khz <= 0L) return "—"
+        return if (khz >= 1_000_000L) {
+            String.format(java.util.Locale.US, "%.2f GHz", khz / 1_000_000.0)
+        } else {
+            "${khz / 1000L} MHz"
+        }
+    }
 
     data class ActionResult(
         val ok: Boolean,
@@ -373,7 +388,7 @@ object NetOptManager {
                 irqbalanceStopped = false,
                 lockCoresEnabled = isLockCoresPrefEnabled(),
                 bootAutoEnabled = false,
-                cpuClusterInfo = "需要 Root 权限",
+                boundCores = emptyList(),
                 usbInterfaces = emptyList(),
                 error = "未获取到 Root 权限"
             )
@@ -387,12 +402,21 @@ object NetOptManager {
             echo "PID=${'$'}PID"
             echo "IRQ=${'$'}IRQ"
             echo "BOOT=${'$'}BOOT"
-            echo "===CLUSTERS==="
+            echo "===POLICIES==="
             for P in /sys/devices/system/cpu/cpufreq/policy*; do
                 [ -d "${'$'}P" ] || continue
                 CPUS=$(cat "${'$'}P/related_cpus" 2>/dev/null | tr '\n' ' ')
-                FREQ=$(cat "${'$'}P/cpuinfo_max_freq" 2>/dev/null)
-                echo "${'$'}CPUS|${'$'}FREQ"
+                CUR=$(cat "${'$'}P/scaling_cur_freq" 2>/dev/null || echo "0")
+                MAX=$(cat "${'$'}P/cpuinfo_max_freq" 2>/dev/null || echo "0")
+                echo "${'$'}CPUS|${'$'}CUR|${'$'}MAX"
+            done
+            echo "===CPU_FREQS==="
+            for C in /sys/devices/system/cpu/cpu[0-9]*; do
+                [ -d "${'$'}C" ] || continue
+                CID=${'$'}{C##*cpu}
+                CUR=$(cat "${'$'}C/cpufreq/scaling_cur_freq" 2>/dev/null || echo "0")
+                MAX=$(cat "${'$'}C/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo "0")
+                echo "${'$'}CID|${'$'}CUR|${'$'}MAX"
             done
             echo "===USB_IFACES==="
             for IFACE in /sys/class/net/rndis* /sys/class/net/usb* /sys/class/net/eth*; do
@@ -408,7 +432,8 @@ object NetOptManager {
         var pid = ""
         var irqPid = ""
         var bootAuto = false
-        val clusters = mutableListOf<String>()
+        val policyList = mutableListOf<Triple<List<Int>, Long, Long>>()
+        val cpuFreqMap = HashMap<Int, Pair<Long, Long>>()
         val ifaces = mutableListOf<UsbNetInterface>()
         var section = "HEAD"
 
@@ -416,7 +441,8 @@ object NetOptManager {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
             when (line) {
-                "===CLUSTERS===" -> section = "CLUSTERS"
+                "===POLICIES===" -> section = "POLICIES"
+                "===CPU_FREQS===" -> section = "CPU_FREQS"
                 "===USB_IFACES===" -> section = "IFACES"
                 else -> when (section) {
                     "HEAD" -> {
@@ -426,13 +452,32 @@ object NetOptManager {
                             line.startsWith("BOOT=") -> bootAuto = line.removePrefix("BOOT=").trim() == "1"
                         }
                     }
-                    "CLUSTERS" -> {
+                    "POLICIES" -> {
                         val parts = line.split("|")
-                        if (parts.size >= 2) {
-                            val cpus = parts[0].trim().replace(" ", ",")
-                            val mhz = (parts[1].trim().toLongOrNull() ?: 0L) / 1000L
-                            if (cpus.isNotEmpty() && mhz > 0) {
-                                clusters.add("CPU[$cpus] ${mhz}MHz")
+                        if (parts.size >= 3) {
+                            val cpus = parts[0].trim().split(Regex("\\s+")).mapNotNull { it.toIntOrNull() }
+                            val cur = parts[1].trim().toLongOrNull() ?: 0L
+                            val max = parts[2].trim().toLongOrNull() ?: 0L
+                            if (cpus.isNotEmpty()) {
+                                policyList.add(Triple(cpus, cur, max))
+                                for (cid in cpus) {
+                                    if (!cpuFreqMap.containsKey(cid) || (cpuFreqMap[cid]?.first ?: 0L) <= 0L) {
+                                        cpuFreqMap[cid] = cur to max
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "CPU_FREQS" -> {
+                        val parts = line.split("|")
+                        if (parts.size >= 3) {
+                            val cid = parts[0].trim().toIntOrNull() ?: continue
+                            val cur = parts[1].trim().toLongOrNull() ?: 0L
+                            val max = parts[2].trim().toLongOrNull() ?: 0L
+                            if (cur > 0L || max > 0L) {
+                                val old = cpuFreqMap[cid]
+                                cpuFreqMap[cid] = (if (cur > 0L) cur else old?.first ?: 0L) to
+                                    (if (max > 0L) max else old?.second ?: 0L)
                             }
                         }
                     }
@@ -452,6 +497,27 @@ object NetOptManager {
             }
         }
 
+        // 确定已绑定核心：
+        // 1. 若存在已设置非零 rps_cpus 掩码的 USB/以太网接口，优先解析实际位掩码对应的核心；
+        // 2. 否则按 netif_cpus 的 get_perf_core() 规则，取最高 cpuinfo_max_freq 对应的性能核心簇。
+        val boundCpuIds = LinkedHashSet<Int>()
+        for (iface in ifaces) {
+            boundCpuIds.addAll(parseCpuMaskHex(iface.rpsCpus))
+        }
+        if (boundCpuIds.isEmpty() && policyList.isNotEmpty()) {
+            val highestMax = policyList.maxOf { it.third }
+            for ((cpus, _, max) in policyList) {
+                if (max == highestMax && highestMax > 0L) {
+                    boundCpuIds.addAll(cpus)
+                }
+            }
+        }
+
+        val boundCores = boundCpuIds.sorted().map { cid ->
+            val (cur, max) = cpuFreqMap[cid] ?: (0L to 0L)
+            BoundCoreInfo(cpuId = cid, currentFreqKhz = cur, maxFreqKhz = max)
+        }
+
         return NetOptStatus(
             rootAvailable = true,
             running = pid.isNotEmpty(),
@@ -459,8 +525,22 @@ object NetOptManager {
             irqbalanceStopped = irqPid.isEmpty(),
             lockCoresEnabled = isLockCoresPrefEnabled(),
             bootAutoEnabled = bootAuto,
-            cpuClusterInfo = if (clusters.isEmpty()) "未检测到调频簇" else clusters.joinToString(" · "),
+            boundCores = boundCores,
             usbInterfaces = ifaces
         )
+    }
+
+    private fun parseCpuMaskHex(rawMask: String): List<Int> {
+        val cleaned = rawMask.trim().removePrefix("0x").removePrefix("0X").replace(",", "")
+        if (cleaned.isEmpty() || cleaned == "-") return emptyList()
+        val mask = cleaned.toLongOrNull(16) ?: return emptyList()
+        if (mask <= 0L) return emptyList()
+        val result = mutableListOf<Int>()
+        for (bit in 0 until 64) {
+            if ((mask and (1L shl bit)) != 0L) {
+                result.add(bit)
+            }
+        }
+        return result
     }
 }

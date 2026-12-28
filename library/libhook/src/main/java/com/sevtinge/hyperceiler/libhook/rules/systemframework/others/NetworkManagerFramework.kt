@@ -26,8 +26,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.LinkAddress
 import android.net.MacAddress
+import android.net.TrafficStats
 import android.net.wifi.WifiManager
 import java.net.InetAddress
+import java.net.NetworkInterface
 import android.os.BatteryManager
 import android.os.Binder
 import android.os.Handler
@@ -1154,10 +1156,7 @@ class NetworkManagerFramework : BaseHook() {
             }
             sampleAndCheckQuota(context)
         }
-        val quotaEnabled = PrefsBridge.getBoolean(KEY_QUOTA_ENABLE, false)
-        val quotaLimitMb = PrefsBridge.getInt(KEY_QUOTA_LIMIT_MB, DEFAULT_QUOTA_LIMIT_MB).coerceAtLeast(1)
-        val quotaLimitBytes = quotaLimitMb.toLong() * 1024L * 1024L
-        val quotaAction = PrefsBridge.getString(KEY_QUOTA_ACTION, QUOTA_ACTION_NOTIFY)
+        val quotaUsedBytes = if (active) sQuotaUsedBytes else 0L
 
         root.put("hookActive", true)
         root.put("apState", sApState)
@@ -1166,12 +1165,12 @@ class NetworkManagerFramework : BaseHook() {
         root.put("lastBootResult", sLastBootResult)
         root.put("staticSubnetEnabled", PrefsBridge.getBoolean(KEY_STATIC_SUBNET_ENABLE, false))
         root.put("staticSubnetCidr", PrefsBridge.getString(KEY_STATIC_SUBNET_CIDR, DEFAULT_STATIC_SUBNET_CIDR))
-        root.put("quotaEnabled", quotaEnabled)
-        root.put("quotaLimitMb", quotaLimitMb)
-        root.put("quotaLimitBytes", quotaLimitBytes)
-        root.put("quotaUsedBytes", sQuotaUsedBytes)
-        root.put("quotaExceeded", sQuotaExceeded)
-        root.put("quotaAction", quotaAction)
+        root.put("quotaEnabled", false)
+        root.put("quotaLimitMb", DEFAULT_QUOTA_LIMIT_MB)
+        root.put("quotaLimitBytes", DEFAULT_QUOTA_LIMIT_MB.toLong() * 1024L * 1024L)
+        root.put("quotaUsedBytes", quotaUsedBytes)
+        root.put("quotaExceeded", false)
+        root.put("quotaAction", QUOTA_ACTION_NOTIFY)
         root.put("quotaIface", sQuotaIface)
 
         val onlineArr = JSONArray()
@@ -1258,8 +1257,10 @@ class NetworkManagerFramework : BaseHook() {
     private fun startQuotaMonitor(resetBaseline: Boolean) {
         workerHandler.removeCallbacks(quotaCheckRunnable)
         if (resetBaseline) {
-            sQuotaIface = ""
-            sQuotaBaseBytes = -1L
+            val iface = resolveHotspotStatsIface()
+            sQuotaIface = iface
+            // 热点刚启动时网卡刚建立，立即记录当前基线（若网卡尚未就绪则先置 0，待网卡就绪后自然累加）
+            sQuotaBaseBytes = if (iface.isNotEmpty()) (readIfaceTotalBytes(iface) ?: 0L) else 0L
             sQuotaUsedBytes = 0L
             sQuotaExceeded = false
             sQuotaAutoStopped = false
@@ -1311,41 +1312,20 @@ class NetworkManagerFramework : BaseHook() {
             }
         }
         val curTotal = readIfaceTotalBytes(iface) ?: return
-        if (sQuotaBaseBytes < 0L || curTotal < sQuotaBaseBytes) {
-            // 首次采样或网卡重置计数时重锚基线
-            sQuotaBaseBytes = curTotal
-            sQuotaUsedBytes = 0L
+        if (sQuotaBaseBytes < 0L) {
+            // 首次接管运行中的热点：直接展示该热点接口自启动以来的累计流量
+            sQuotaBaseBytes = 0L
+            sQuotaUsedBytes = curTotal
+        } else if (curTotal < sQuotaBaseBytes) {
+            // 热点重启导致网卡计数归零：基线重置为 0，直接取新累计值
+            sQuotaBaseBytes = 0L
+            sQuotaUsedBytes = curTotal
         } else {
             sQuotaUsedBytes = (curTotal - sQuotaBaseBytes).coerceAtLeast(0L)
         }
-
-        val quotaEnabled = PrefsBridge.getBoolean(KEY_QUOTA_ENABLE, false)
-        if (!quotaEnabled) {
-            sQuotaExceeded = false
-            return
-        }
-        val limitMb = PrefsBridge.getInt(KEY_QUOTA_LIMIT_MB, DEFAULT_QUOTA_LIMIT_MB).coerceAtLeast(1)
-        val limitBytes = limitMb.toLong() * 1024L * 1024L
-        if (sQuotaUsedBytes >= limitBytes) {
-            sQuotaExceeded = true
-            val action = PrefsBridge.getString(KEY_QUOTA_ACTION, QUOTA_ACTION_NOTIFY)
-            if (action == QUOTA_ACTION_AUTO_STOP && !sQuotaAutoStopped) {
-                sQuotaAutoStopped = true
-                AndroidLog.i(
-                    LOG_TAG,
-                    "system",
-                    "Hotspot quota exceeded ($sQuotaUsedBytes >= $limitBytes bytes on $iface), auto-stopping hotspot"
-                )
-                val token = Binder.clearCallingIdentity()
-                try {
-                    toggleHotspotSync(context, enable = false)
-                } finally {
-                    Binder.restoreCallingIdentity(token)
-                }
-            }
-        } else {
-            sQuotaExceeded = false
-        }
+        // 已移除流量配额限制，仅保留本次热点消耗流量统计（重启热点自动清零重算）
+        sQuotaExceeded = false
+        sQuotaAutoStopped = false
     }
 
     private fun extractSoftApIfaceFromInfoArgs(args: Array<Any?>?): String? {
@@ -1379,47 +1359,64 @@ class NetworkManagerFramework : BaseHook() {
         if (hinted.isNotEmpty() && isIfaceUp(hinted)) {
             return hinted
         }
-        val netDir = File("/sys/class/net")
-        val names = try {
-            netDir.list()?.toList().orEmpty()
+        val upNames = try {
+            val list = mutableListOf<String>()
+            val en = NetworkInterface.getNetworkInterfaces()
+            while (en != null && en.hasMoreElements()) {
+                val nif = en.nextElement()
+                if (nif != null && nif.isUp && !nif.isLoopback) {
+                    list.add(nif.name)
+                }
+            }
+            list
         } catch (_: Throwable) {
             emptyList()
         }
-        if (names.isEmpty()) return ""
+        if (upNames.isEmpty()) return ""
         val priorityPrefixes = listOf("wlan2", "swlan", "ap", "softap", "wlan1")
         for (prefix in priorityPrefixes) {
-            val match = names.firstOrNull { name ->
-                name.startsWith(prefix) && isIfaceUp(name)
-            }
+            val match = upNames.firstOrNull { it.startsWith(prefix) }
             if (match != null) return match
         }
         return ""
     }
 
     private fun isIfaceUp(iface: String): Boolean {
-        val dir = File("/sys/class/net/$iface")
-        if (!dir.isDirectory) return false
-        val oper = try {
-            File(dir, "operstate").readText().trim().lowercase(Locale.ROOT)
+        return try {
+            val nif = NetworkInterface.getByName(iface)
+            nif != null && nif.isUp
         } catch (_: Throwable) {
-            ""
+            false
         }
-        if (oper == "up") return true
-        val carrier = try {
-            File(dir, "carrier").readText().trim()
-        } catch (_: Throwable) {
-            ""
-        }
-        return carrier == "1"
     }
 
     private fun readIfaceTotalBytes(iface: String): Long? {
+        // 1. 优先使用 TrafficStats 系统接口（走 netd/eBPF，避免 system_server 读 sysfs_net 被 SELinux 拒绝）
+        try {
+            val getRx = TrafficStats::class.java.getMethod("getRxBytes", String::class.java)
+            val getTx = TrafficStats::class.java.getMethod("getTxBytes", String::class.java)
+            val rx = (getRx.invoke(null, iface) as? Long) ?: -1L
+            val tx = (getTx.invoke(null, iface) as? Long) ?: -1L
+            if (rx >= 0L && tx >= 0L) {
+                return (rx + tx).coerceAtLeast(0L)
+            }
+        } catch (_: Throwable) {
+        }
+        // 2. 兜底读取 /proc/net/dev
         return try {
-            val rx = File("/sys/class/net/$iface/statistics/rx_bytes").readText().trim().toLongOrNull()
-                ?: return null
-            val tx = File("/sys/class/net/$iface/statistics/tx_bytes").readText().trim().toLongOrNull()
-                ?: return null
-            (rx + tx).coerceAtLeast(0L)
+            val lines = File("/proc/net/dev").readLines()
+            for (raw in lines) {
+                val idx = raw.indexOf(':')
+                if (idx <= 0) continue
+                if (raw.substring(0, idx).trim() != iface) continue
+                val cols = raw.substring(idx + 1).trim().split(Regex("\\s+"))
+                if (cols.size >= 10) {
+                    val rx = cols[0].toLongOrNull() ?: return null
+                    val tx = cols[8].toLongOrNull() ?: return null
+                    return (rx + tx).coerceAtLeast(0L)
+                }
+            }
+            null
         } catch (_: Throwable) {
             null
         }

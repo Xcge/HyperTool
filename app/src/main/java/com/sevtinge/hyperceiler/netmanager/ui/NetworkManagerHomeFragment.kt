@@ -1,7 +1,6 @@
 package com.sevtinge.hyperceiler.netmanager.ui
 
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,10 +48,7 @@ class NetworkManagerHomeFragment : Fragment() {
     private var ifaceIpTv: TextView? = null
     private var onlineCountTv: TextView? = null
     private var speedTv: TextView? = null
-    private var quotaSection: View? = null
-    private var quotaLabelTv: TextView? = null
-    private var quotaNumbersTv: TextView? = null
-    private var quotaBarFill: View? = null
+    private var totalTrafficTv: TextView? = null
     private var btnToggleHotspot: TextView? = null
 
     private var entryHotspotCfg: View? = null
@@ -71,6 +67,7 @@ class NetworkManagerHomeFragment : Fragment() {
     private var lastSnapshot: NetHookBridge.HookSnapshot = NetHookBridge.HookSnapshot()
     private var lastSecurityStatus: NetIsolationManager.SecurityStatus = NetIsolationManager.SecurityStatus()
     private var lastTrafficSample: NetDiagRepository.TrafficSample? = null
+    private var lastFallbackTotalBytes: Long = 0L
     private var currentHotspotIface: String? = null
     private var lastHotspotNeighMacs: Set<String> = emptySet()
     private var lastHotspotStationMacs: Set<String> = emptySet()
@@ -122,8 +119,12 @@ class NetworkManagerHomeFragment : Fragment() {
                     }
                 }
                 lastTrafficSample = sample
+                if (currentHotspotIface != null && sample.iface == currentHotspotIface) {
+                    lastFallbackTotalBytes = (sample.rxBytes + sample.txBytes).coerceAtLeast(0L)
+                    renderTotalTrafficUi()
+                }
             }
-            if (speedTickCount % 2 == 0 && lastSnapshot.hookActive && lastSnapshot.quotaEnabled && lastSnapshot.apEnabled) {
+            if (speedTickCount % 2 == 0 && lastSnapshot.hookActive && lastSnapshot.apEnabled) {
                 context?.let { ctx ->
                     NetHookBridge.querySnapshotAsync(ctx) { snap ->
                         if (isAliveUi()) renderHookSnapshot(snap)
@@ -243,10 +244,7 @@ class NetworkManagerHomeFragment : Fragment() {
         ifaceIpTv = view.findViewById(R.id.net_hotspot_iface_ip)
         onlineCountTv = view.findViewById(R.id.net_online_count)
         speedTv = view.findViewById(R.id.net_realtime_speed)
-        quotaSection = view.findViewById(R.id.net_quota_section)
-        quotaLabelTv = view.findViewById(R.id.net_quota_label)
-        quotaNumbersTv = view.findViewById(R.id.net_quota_numbers)
-        quotaBarFill = view.findViewById(R.id.net_quota_bar_fill)
+        totalTrafficTv = view.findViewById(R.id.net_total_traffic)
         btnToggleHotspot = view.findViewById(R.id.net_btn_toggle_hotspot)
 
         entryHotspotCfg = view.findViewById(R.id.net_entry_hotspot_cfg)
@@ -300,22 +298,6 @@ class NetworkManagerHomeFragment : Fragment() {
                     speedHandler.postDelayed(togglePollRunnable, TOGGLE_POLL_INTERVAL_MS)
                 }
             }
-        }
-
-        quotaSection?.setOnClickListener {
-            val ctx = context ?: return@setOnClickListener
-            AlertDialog.Builder(ctx)
-                .setTitle("重置本次流量计数")
-                .setMessage("将从当前时刻重新起算本次热点消耗流量。")
-                .setPositiveButton("重置") { _, _ ->
-                    NetHookBridge.resetQuotaAsync(ctx) { resp ->
-                        if (!isAliveUi()) return@resetQuotaAsync
-                        renderHookSnapshot(resp.snapshot)
-                        if (resp.message.isNotBlank()) showToast(resp.message)
-                    }
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
         }
 
         entryHotspotCfg?.setOnClickListener {
@@ -426,9 +408,17 @@ class NetworkManagerHomeFragment : Fragment() {
                 emptySet()
             }
             updateOnlineCountUi()
-            if (bundle.trafficSample != null && lastTrafficSample == null) {
-                lastTrafficSample = bundle.trafficSample
+            if (bundle.trafficSample != null) {
+                if (lastTrafficSample == null) {
+                    lastTrafficSample = bundle.trafficSample
+                }
+                if (bundle.hotspotIface.isNotEmpty() && bundle.trafficSample.iface == bundle.hotspotIface) {
+                    lastFallbackTotalBytes = (bundle.trafficSample.rxBytes + bundle.trafficSample.txBytes).coerceAtLeast(0L)
+                }
+            } else {
+                lastFallbackTotalBytes = 0L
             }
+            renderTotalTrafficUi()
             entryDiagSummary?.text = if (bundle.ports.isNotEmpty()) "${bundle.ports.size} 端口" else "查看"
         }
     }
@@ -442,6 +432,7 @@ class NetworkManagerHomeFragment : Fragment() {
             hotspotCapsule?.setTextColor(Color.parseColor("#FFE05A47"))
             ssidTv?.text = "未激活"
             onlineCountTv?.text = "0 台"
+            totalTrafficTv?.text = "—"
             updateToggleButton(enabled = false)
             return
         }
@@ -461,73 +452,23 @@ class NetworkManagerHomeFragment : Fragment() {
             renderHotspotState(enabled = snap.apEnabled)
         }
         ssidTv?.text = snap.softApConfig.ssid.ifBlank { "未命名热点" }
-        renderQuotaBar(snap, snap.apEnabled)
+        renderTotalTrafficUi()
         updateOnlineCountUi()
         renderHotspotCfgSummary()
         renderSecuritySummary()
     }
 
-    private fun renderQuotaBar(snap: NetHookBridge.HookSnapshot, hotspotEnabled: Boolean) {
-        val section = quotaSection ?: return
-        val shouldShow = snap.hookActive && snap.quotaEnabled && (hotspotEnabled || snap.quotaExceeded)
-        if (!shouldShow) {
-            section.visibility = View.GONE
+    private fun renderTotalTrafficUi() {
+        if (!lastSnapshot.hookActive || !lastSnapshot.apEnabled) {
+            totalTrafficTv?.text = "—"
             return
         }
-        section.visibility = View.VISIBLE
-        val limitBytes = snap.quotaLimitBytes.coerceAtLeast(1L)
-        val usedBytes = snap.quotaUsedBytes.coerceAtLeast(0L)
-        val ratio = (usedBytes.toDouble() / limitBytes.toDouble()).toFloat().coerceIn(0f, 1f)
-        val exceeded = snap.quotaExceeded || usedBytes >= limitBytes
-
-        val barColor = when {
-            exceeded -> Color.parseColor("#FFE05A47")
-            ratio >= 0.9f -> Color.parseColor("#FFE69A28")
-            else -> Color.parseColor("#FF2E7CF6")
-        }
-
-        quotaLabelTv?.text = if (exceeded) {
-            getString(R.string.net_mgr_quota_home_exceeded)
+        val bytes = if (lastSnapshot.quotaUsedBytes > 0L) {
+            lastSnapshot.quotaUsedBytes
         } else {
-            getString(R.string.net_mgr_quota_home_label)
+            lastFallbackTotalBytes
         }
-        quotaLabelTv?.setTextColor(
-            if (exceeded) Color.parseColor("#FFE05A47")
-            else requireContext().getColor(R.color.color_on_surface_tertiary)
-        )
-
-        val usedStr = NetHookBridge.formatQuotaSize(usedBytes)
-        val limitStr = NetHookBridge.formatQuotaLimitLabel(snap.quotaLimitMb)
-        quotaNumbersTv?.text = "$usedStr / $limitStr"
-        quotaNumbersTv?.setTextColor(
-            if (exceeded) Color.parseColor("#FFE05A47")
-            else requireContext().getColor(R.color.color_on_surface)
-        )
-
-        val fill = quotaBarFill ?: return
-        val parentView = fill.parent as? View ?: return
-        val radius = 3f * resources.displayMetrics.density
-        fill.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(barColor)
-        }
-        parentView.post {
-            if (!isAliveUi()) return@post
-            val totalW = parentView.width
-            if (totalW > 0) {
-                val targetW = if (usedBytes > 0L) {
-                    maxOf((totalW * ratio).toInt(), (4 * resources.displayMetrics.density).toInt())
-                } else {
-                    0
-                }
-                val lp = fill.layoutParams
-                if (lp.width != targetW) {
-                    lp.width = targetW
-                    fill.layoutParams = lp
-                }
-            }
-        }
+        totalTrafficTv?.text = NetHookBridge.formatQuotaSize(bytes)
     }
 
     private fun renderHotspotCfgSummary() {
