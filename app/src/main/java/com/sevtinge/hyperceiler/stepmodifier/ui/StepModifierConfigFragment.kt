@@ -111,7 +111,7 @@ class StepModifierConfigFragment : SettingsPreferenceFragment() {
             saveSingle("配速模式", mode) { ok ->
                 if (ok) {
                     currentConfig["配速模式"] = mode
-                    prefPaceMode?.value = mode
+                    renderValues()
                     updateVisibility()
                 }
             }
@@ -321,6 +321,7 @@ class StepModifierConfigFragment : SettingsPreferenceFragment() {
 
         prefFollowMult?.isVisible = isFollow
         prefFollowTarget?.isVisible = isFollow
+        prefStopTarget?.isVisible = !isFollow
     }
 
     private fun normalizePace(raw: String?): String = when (raw?.trim()) {

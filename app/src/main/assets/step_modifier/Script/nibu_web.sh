@@ -54,6 +54,7 @@ status() { # 单行 JSON（ksu.exec 对多行 stdout 会截断）
 
 	tomin "$HM"; local min=$T state
 	if [ "$enabled" -eq 0 ]; then state=已停止
+	elif [ "$proc" -le 0 ] && [ "$guard" -eq 0 ]; then state=守护未运行
 	elif [ "$follow" -eq 0 ] && [ "$min" -lt "$MS" ]; then state=等待活跃时间
 	elif [ "$follow" -eq 0 ] && [ "$min" -ge "$ME" ]; then state=活跃时间结束
 	elif [ "$proc" -gt 0 ] && [ -f "$TMP/screen-hold" ]; then state=息屏累积中
@@ -311,21 +312,48 @@ recentlogs_b64() {
 	rm -f "$_part" 2>/dev/null
 }
 
-# 开始/重启：只交给守护进程拉起（守护是开机服务的子进程，不会被系统回收）
-# 守护不在或无响应时不再由 WebUI 直接启动：这台设备上 App 拉起的进程很快会被系统回收，只会造成“看起来在运行”的假象
-# 日志文件还不存在时不写（避免抢先创建当天日志而跳过 STEPS_nibu.sh 的跨日初始化）
+# 内部辅助：系统级拉起守护进程（setsid/nohup + 守护启动早期 escape_cgroup 脱离 App cgroup）
+_boot_guard_and_wait() {
+	local svc=$MODPATH/service.sh n=0
+	rm -rf "$TMP/service_guard" 2>/dev/null
+	rm -f "$TMP/start-request" "$TMP/start-result" "$TMP/recheck" \
+		"$TMP/disabled" "$TMP/stopping-exit" \
+		"$TMP/screen-hold" "$TMP/steps.sig" "$TMP/steps.err" 2>/dev/null
+	date +%s > "$TMP/last_run_time"
+	if command -v setsid >/dev/null 2>&1; then
+		setsid /system/bin/sh "$svc" </dev/null >/dev/null 2>&1 &
+	else
+		nohup /system/bin/sh "$svc" </dev/null >/dev/null 2>&1 &
+	fi
+	while [ "$n" -lt 12 ]; do
+		sleep 1; n=$((n+1))
+		if service_alive; then
+			find_steps
+			if [ "$NPID" -gt 0 ] || [ -e "$TMP/disabled" ]; then
+				break
+			fi
+		fi
+	done
+}
+
+# 开始/重启：优先交由已运行的守护进程拉起；若守护未运行或无响应，则以系统级方式自动拉起守护并启动计步
 launch() {
 	if ! service_alive; then
-		[ -f "$LOG" ] && log "[守护] 守护进程未运行，未能启动计步进程；请重启手机或在终端执行 service.sh"
+		kill_steps
+		_boot_guard_and_wait
 		status
 		return 0
 	fi
 	rm -f "$TMP/start-result"; : > "$TMP/start-request"
-	local n=0
-	while [ "$n" -lt 12 ] && [ ! -f "$TMP/start-result" ]; do sleep 1; n=$((n+1)); done
-	if [ ! -f "$TMP/start-result" ]; then
+	local n=0 res=
+	while [ "$n" -lt 10 ] && [ ! -f "$TMP/start-result" ]; do sleep 1; n=$((n+1)); done
+	[ -f "$TMP/start-result" ] && read -r res < "$TMP/start-result" 2>/dev/null
+	if [ "$res" != "ok" ] && [ ! -e "$TMP/disabled" ]; then
 		rm -f "$TMP/start-request"
-		[ -f "$LOG" ] && log "[守护] 守护进程无响应，未能启动计步进程"
+		# 守护卡死或拉起失败时兜底重建守护一次
+		kill_service
+		kill_steps
+		_boot_guard_and_wait
 	fi
 	status
 }
@@ -544,6 +572,7 @@ case $1 in
 	restartall) restartall ;;
 	stop)
 		echo manual > "$TMP/disabled"; : > "$TMP/stopping-exit"
+		rm -f "$TMP/screen-hold" "$TMP/start-request" "$TMP/start-result" 2>/dev/null
 		date +%s > "$TMP/last_run_time"
 		total_of "$LOG"
 		desc "当前步数: $STEP | 用户手动停止"

@@ -14,7 +14,7 @@ import java.io.File
  */
 object StepDeployer {
 
-    const val SCRIPT_VERSION = "1.0.24-ht1"
+    const val SCRIPT_VERSION = "1.0.24-ht2"
     const val BASE_DIR = "/data/adb/hypertool/step_modifier"
     const val SCRIPT_DIR = "$BASE_DIR/Script"
     const val DATA_DIR = "$BASE_DIR/data"

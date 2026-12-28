@@ -63,21 +63,22 @@ echo "$BOOT" > "$LOCK/boot_id"
 trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 0' INT TERM
 
-# 等待内置存储可写（首次解锁前不可写）
+# 等待内置存储可写（数据目录位于 /data/adb/，同时等待用户解锁 CE 就绪再查计步库）
 w=0
 until mkdir -p "$LOGD" 2>/dev/null && : > "$LOGD/.w" 2>/dev/null && [ -f "$LOGD/.w" ]; do
-	w=$((w+1)); [ $((w % 30)) -eq 1 ] && slog "等待内置存储可写（${w}秒）"
+	w=$((w+1)); [ $((w % 30)) -eq 1 ] && slog "等待数据目录可写（${w}秒）"
 	sleep 1
 done
 rm -f "$LOGD/.w"
+w=0
+until [ "$(getprop sys.user.0.ce_available)" = "true" ] || [ -d /sdcard/Android ] || [ "$w" -ge 180 ]; do
+	w=$((w+1)); [ $((w % 30)) -eq 1 ] && slog "等待用户解锁 CE 就绪（${w}秒）"
+	sleep 1
+done
 # 再等配置文件可读（最多 3 分钟），避免读到空配置
 w=0
 until [ -s "$CONF" ] || [ "$w" -ge 180 ]; do w=$((w+1)); sleep 1; done
 slog "进入守护循环，配置可读=$([ -s "$CONF" ] && echo 是 || echo 否)"
-
-# 首屏预热：进入守护循环前先查一次系统库总量写缓存，让刚开机就打开 WebUI 也能零查询秒开。
-DAY=$(date +%F); WD=$(date +%u); LOG=$LOGD/$DAY.log
-snap_refresh_bg >/dev/null 2>&1
 
 # 仅当手机真的重启过（boot_id 变了）才打“开机恢复”标记：STEPS_nibu.sh 消费后删除，不补写关机期间的欠账
 # 守护单独重启（被杀、WebUI 重新拉起）时不打标记，计步进程照常补写欠账
@@ -87,6 +88,10 @@ echo "$BOOT" > "$TMP/last_boot_id"
 # 计步进程还活着就保留它的 pid 文件，避免诊断/状态里“进程丢失”
 p=; [ -f "$TMP/steps.pid" ] && read -r p < "$TMP/steps.pid"
 case $p in ''|*[!0-9]*) rm -f "$TMP/steps.pid" ;; *) is_steps "$p" || rm -f "$TMP/steps.pid" ;; esac
+
+# 首屏预热放到后台异步执行，避免开机早期 Provider 尚未就绪时阻塞或中断守护主循环
+DAY=$(date +%F); WD=$(date +%u); LOG=$LOGD/$DAY.log
+( snap_refresh_bg >/dev/null 2>&1 ) &
 
 FAILS=0
 while :; do

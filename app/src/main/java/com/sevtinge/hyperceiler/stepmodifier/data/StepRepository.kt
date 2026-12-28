@@ -275,12 +275,25 @@ object StepRepository {
     fun startAsync(onComplete: (StepActionResult) -> Unit) {
         StepRootShell.runSerialAsync(
             task = {
-                val res = StepRootShell.execSync(webCmd("start"), 20_000L)
+                val res = StepRootShell.execSync(webCmd("start"), 25_000L)
                 val obj = extractJsonObject(res.stdout)
                 if (obj != null) {
-                    StepActionResult(ok = true, status = parseStatus(obj))
+                    val status = parseStatus(obj)
+                    val running = status.process > 0 || (status.enabled && status.guardAlive)
+                    if (running) {
+                        StepActionResult(ok = true, message = "计步进程已启动", status = status)
+                    } else {
+                        val reasonMsg = when {
+                            !status.enabled && status.stopReason == "target" -> "今日步数已达到目标，已自动停止"
+                            !status.enabled && status.stopReason == "endtime" -> "当前已超过活跃结束时间，已自动停止"
+                            !status.enabled && status.stopReason == "nextday" -> "已设置 24 点后不自动运行"
+                            !status.guardAlive -> "守护进程未能拉起，请尝试重启守护"
+                            else -> "计步进程启动失败，请查看运行日志"
+                        }
+                        StepActionResult(ok = false, message = reasonMsg, status = status)
+                    }
                 } else {
-                    StepActionResult(ok = false, message = res.stderr.ifBlank { "启动失败" })
+                    StepActionResult(ok = false, message = res.stderr.ifBlank { res.stdout.ifBlank { "启动失败" } })
                 }
             },
             onComplete = onComplete
@@ -293,9 +306,15 @@ object StepRepository {
                 val res = StepRootShell.execSync(webCmd("stop"), 15_000L)
                 val obj = extractJsonObject(res.stdout)
                 if (obj != null) {
-                    StepActionResult(ok = true, status = parseStatus(obj))
+                    val status = parseStatus(obj)
+                    val stopped = !status.enabled && status.process == 0
+                    StepActionResult(
+                        ok = stopped,
+                        message = if (stopped) "计步进程已停止" else "停止计步进程失败，请重试",
+                        status = status
+                    )
                 } else {
-                    StepActionResult(ok = false, message = res.stderr.ifBlank { "停止失败" })
+                    StepActionResult(ok = false, message = res.stderr.ifBlank { res.stdout.ifBlank { "停止失败" } })
                 }
             },
             onComplete = onComplete

@@ -195,7 +195,7 @@ class StepModifierHomeFragment : Fragment() {
                     if (!isAliveUi()) return@stopAsync
                     setBusy(false)
                     res.status?.let { renderStatus(it) }
-                    if (!res.ok && res.message.isNotBlank()) {
+                    if (res.message.isNotBlank()) {
                         showToast(res.message)
                     }
                 }
@@ -205,7 +205,7 @@ class StepModifierHomeFragment : Fragment() {
                     if (!isAliveUi()) return@startAsync
                     setBusy(false)
                     res.status?.let { renderStatus(it) }
-                    if (!res.ok && res.message.isNotBlank()) {
+                    if (res.message.isNotBlank()) {
                         showToast(res.message)
                     }
                 }
@@ -404,14 +404,14 @@ class StepModifierHomeFragment : Fragment() {
 
         statusCapsule?.text = status.state
         val capsuleColor = when {
-            status.state.contains("运行") -> Color.parseColor("#FF25C26E")
+            status.state == "运行中" -> Color.parseColor("#FF25C26E")
             status.state.contains("息屏") || status.state.contains("等待") -> Color.parseColor("#FF0D84FF")
             else -> Color.parseColor("#FFE05A47")
         }
         statusCapsule?.setTextColor(capsuleColor)
 
-        // enabled=true（未生成 disabled 停运标记）或计步进程存活（含运行中、等待活跃时间、息屏累积中等），均视为已启动
-        isStepRunning = status.enabled || status.process > 0
+        // 仅当计步进程存活，或未停运且守护存活（如等待活跃时间/息屏累积中）时，才视为已启动
+        isStepRunning = status.process > 0 || (status.enabled && status.guardAlive)
         updateToggleButtonStyle()
 
         val guardText = if (status.guardAlive) {
