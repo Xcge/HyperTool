@@ -8,4 +8,8 @@
     <item name="various" type="id" />
     <!-- HyperTool: 主页顶部双列 Bento 工具卡聚合 ViewType -->
     <item name="header_bento_tools" type="id" />
+    <!-- HyperTool: 清理废弃布局后保留供现存布局与代码引用的通用 ID -->
+    <item name="cancel_button" type="id" />
+    <item name="summary" type="id" />
+    <item name="version_text" type="id" />
 </resources>

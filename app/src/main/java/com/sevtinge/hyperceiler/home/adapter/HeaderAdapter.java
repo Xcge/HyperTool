@@ -129,24 +129,26 @@ public class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.HeaderView
         mInflater = LayoutInflater.from(fragment.getContext());
     }
 
-    public void updateNetworkBento(@NonNull String metaText, boolean active) {
-        if (TextUtils.equals(mNetMetaText, metaText) && mNetActive == active) return;
+    public boolean updateNetworkBento(@NonNull String metaText, boolean active) {
+        if (TextUtils.equals(mNetMetaText, metaText) && mNetActive == active) return false;
         mNetMetaText = metaText;
         mNetActive = active;
         int idx = findBentoPosition();
         if (idx >= 0) {
             notifyItemChanged(idx);
         }
+        return true;
     }
 
-    public void updateStepBento(@NonNull String metaText, boolean active) {
-        if (TextUtils.equals(mStepMetaText, metaText) && mStepActive == active) return;
+    public boolean updateStepBento(@NonNull String metaText, boolean active) {
+        if (TextUtils.equals(mStepMetaText, metaText) && mStepActive == active) return false;
         mStepMetaText = metaText;
         mStepActive = active;
         int idx = findBentoPosition();
         if (idx >= 0) {
             notifyItemChanged(idx);
         }
+        return true;
     }
 
     public int findBentoPosition() {

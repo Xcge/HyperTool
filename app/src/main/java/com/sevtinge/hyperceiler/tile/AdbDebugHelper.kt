@@ -9,14 +9,11 @@ import android.os.Looper
 import android.os.SystemProperties
 import android.provider.Settings
 import android.service.quicksettings.TileService
-import java.io.BufferedReader
-import java.io.File
-import java.io.InputStreamReader
+import com.sevtinge.hyperceiler.utils.RootShellCore
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * HyperTool: USB 调试 & 固定端口无线调试底层控制与配置封装
@@ -205,38 +202,31 @@ object AdbDebugHelper {
         else -> 10
     }
 
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     private fun getIpv4FromIpCommand(useRoot: Boolean): String? {
-        var proc: Process? = null
-        return try {
-            val pb = if (useRoot) {
-                ProcessBuilder("su", "-c", "ip -4 -o addr show")
-            } else {
-                ProcessBuilder("ip", "-4", "-o", "addr", "show")
-            }
-            proc = pb.redirectErrorStream(true).start()
-            val candidates = ArrayList<Pair<Int, String>>()
-            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    // 格式: 28: wlan2    inet 10.94.143.195/24 brd ...
-                    val parts = line.trim().split(Regex("\\s+"))
-                    if (parts.size < 4) continue
-                    val iface = parts[1].lowercase()
-                    if (isIgnoredInterface(iface)) continue
-                    val inetIdx = parts.indexOf("inet")
-                    if (inetIdx < 0 || inetIdx + 1 >= parts.size) continue
-                    val ip = parts[inetIdx + 1].substringBefore('/')
-                    if (ip.isEmpty() || ip.startsWith("127.") || ip.startsWith("169.254.")) continue
-                    candidates.add(interfacePriority(iface) to ip)
-                }
-            }
-            proc.waitFor(2, TimeUnit.SECONDS)
-            candidates.minByOrNull { it.first }?.second
-        } catch (_: Throwable) {
-            null
-        } finally {
-            proc?.destroy()
+        val res = if (useRoot) {
+            RootShellCore.execRootSync("ip -4 -o addr show", 2_500L)
+        } else {
+            RootShellCore.execProcessSync(listOf("ip", "-4", "-o", "addr", "show"), 2_500L)
         }
+        if (res.timedOut || res.stdout.isBlank()) return null
+        val candidates = ArrayList<Pair<Int, String>>()
+        for (rawLine in res.stdout.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            // 格式: 28: wlan2    inet 10.94.143.195/24 brd ...
+            val parts = line.split(WHITESPACE_REGEX)
+            if (parts.size < 4) continue
+            val iface = parts[1].lowercase()
+            if (isIgnoredInterface(iface)) continue
+            val inetIdx = parts.indexOf("inet")
+            if (inetIdx < 0 || inetIdx + 1 >= parts.size) continue
+            val ip = parts[inetIdx + 1].substringBefore('/')
+            if (ip.isEmpty() || ip.startsWith("127.") || ip.startsWith("169.254.")) continue
+            candidates.add(interfacePriority(iface) to ip)
+        }
+        return candidates.minByOrNull { it.first }?.second
     }
 
     private fun getIpv4FromNetworkInterfaces(): String? {
@@ -343,23 +333,6 @@ object AdbDebugHelper {
     }
 
     private fun runRootCommand(cmd: String): Boolean {
-        var proc: Process? = null
-        return try {
-            val devNull = File("/dev/null")
-            proc = ProcessBuilder("su", "-c", cmd)
-                .redirectOutput(devNull)
-                .redirectError(devNull)
-                .start()
-            if (!proc.waitFor(4, TimeUnit.SECONDS)) {
-                proc.destroyForcibly()
-                false
-            } else {
-                proc.exitValue() == 0
-            }
-        } catch (_: Throwable) {
-            false
-        } finally {
-            proc?.destroy()
-        }
+        return RootShellCore.execRootSync(cmd, 4_000L).isSuccess
     }
 }

@@ -31,10 +31,7 @@ import com.sevtinge.hyperceiler.common.log.ModuleLog;
 import com.sevtinge.hyperceiler.common.log.XposedLog;
 import com.sevtinge.hyperceiler.common.utils.PrefsBridge;
 import com.sevtinge.hyperceiler.libhook.app.CorePatch.CorePatch;
-import com.sevtinge.hyperceiler.libhook.rules.home.dock.HomeLayoutNativeEndpointOS4;
-import com.sevtinge.hyperceiler.libhook.rules.home.other.NativeHomeHooksOS4;
 import com.sevtinge.hyperceiler.libhook.rules.systemframework.others.FlagSecure;
-import com.sevtinge.hyperceiler.libhook.rules.systemui.controlcenter.media3.AmbientNativeColorOS4;
 import com.sevtinge.hyperceiler.libhook.safecrash.CrashMonitor;
 import com.sevtinge.hyperceiler.libhook.utils.api.ContextUtils;
 import com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper;
@@ -56,9 +53,6 @@ import io.github.lingqiqi5211.ezhooktool.xposed.EzXposed;
 public class XposedInitEntry extends XposedModule {
 
     private static final String TAG = "HyperCeiler";
-    /** Unconditional logcat tag for launcher-entry stages; raw {@link Log} bypasses the log-level gate. */
-    private static final String LAUNCHER_ENTRY_TAG = "HyperCeiler.HomeEntry";
-    private static final String LAUNCHER_PACKAGE = "com.miui.home";
     private static final String PREF_ALLOW_HOOK = "allow_hook";
     private static final String PREF_FRAMEWORK_ALLOW_HOOK = "framework_api_allow_hook";
     private static final String PREF_FRAMEWORK_REASON = "framework_check_reason";
@@ -116,7 +110,6 @@ public class XposedInitEntry extends XposedModule {
             XposedLog.w(TAG, processName,
                 "Failed to initialize prefs during module bootstrap; will retry before target hook initialization.", t);
         }
-        probeLauncherNativeEntry();
         if (initializeEzXposed) {
             EzXposed.initOnModuleLoaded(this, param);
         }
@@ -152,41 +145,7 @@ public class XposedInitEntry extends XposedModule {
                 + " sdk=" + Build.VERSION.SDK_INT + " process=" + processName);
             return false;
         }
-        // Native hooks and permanent workers have no generation-retirement API.
-        // The synchronous module-entry probe claims native loading before the
-        // framework can request this transition. Reject before Java cleanup on
-        // other SDKs too; keep the live generation until normal process restart.
-        if (processName != null && processName.startsWith(LAUNCHER_PACKAGE)
-                && NativeHomeHooksOS4.INSTANCE.hasNativeLoadStarted()) {
-            ModuleLog.w("HyperCeiler.HotReload", "HOT_RELOAD_DEFERRED: launcher native runtime retained"
-                + " process=" + processName + " automatic_restart=false");
-            return false;
-        }
-        final PackageTarget target = BaseLoad.getTarget();
-        final boolean layoutHost = target != null && target.isSystemServer();
-        if (layoutHost && !HomeLayoutNativeEndpointOS4.pauseForHotReload()) {
-            HomeLayoutNativeEndpointOS4.resumeAfterRejectedHotReload();
-            XposedLog.w(TAG, processName, "Hot reload rejected: layout provider query is still in flight.");
-            return false;
-        }
-        final boolean ambientHost = target != null && "com.android.systemui".equals(target.getPackageName());
-        // ART does not bind an already loaded JNI library to a new module classloader.
-        // Freeze a not-yet-loaded backend before cleanup so a background task cannot
-        // load it between this check and the classloader transition.
-        if (ambientHost && !AmbientNativeColorOS4.pauseForHotReload()) {
-            if (layoutHost) HomeLayoutNativeEndpointOS4.resumeAfterRejectedHotReload();
-            XposedLog.w(TAG, processName,
-                "Hot reload rejected: the ambient native backend is loaded; restart SystemUI to update it.");
-            return false;
-        }
-        boolean accepted = false;
-        try {
-            accepted = prepareHotReloadState(param);
-            return accepted;
-        } finally {
-            if (layoutHost && !accepted) HomeLayoutNativeEndpointOS4.resumeAfterRejectedHotReload();
-            if (ambientHost && !accepted) AmbientNativeColorOS4.resumeAfterRejectedHotReload();
-        }
+        return prepareHotReloadState(param);
     }
 
     private boolean prepareHotReloadState(@NonNull HotReloadingParam param) {
@@ -269,30 +228,6 @@ public class XposedInitEntry extends XposedModule {
         }
     }
 
-    /**
-     * Start the launcher's native motion chain from the module entry instead of the launcher rule.
-     *
-     * <p>LSPosed only calls the module's {@code native_init} when the module itself dlopens the
-     * native library inside the target process; there is no framework-side automatic load. Until
-     * this change the only caller was {@code HomePhone.onPackageLoaded()}, which sits behind rule
-     * matching, crash safe mode and the per-package modification check. Whenever any of those
-     * refused, the library was never loaded, {@code native_init} never ran, system_server received
-     * no native sample and the Dock silently fell back to the {@code miui.wallpaper.animation}
-     * spring. Probing here — before rule selection, on the plain module entry — removes that whole
-     * class of failure and makes the outcome observable in logcat.</p>
-     */
-    private void probeLauncherNativeEntry() {
-        final String name = processName;
-        if (name == null || !name.startsWith(LAUNCHER_PACKAGE)) return;
-        try {
-            ModuleLog.i(LAUNCHER_ENTRY_TAG,
-                "stage=module-entry pkg=" + LAUNCHER_PACKAGE + " process=" + name);
-            NativeHomeHooksOS4.INSTANCE.ensureLoadedFromModuleEntry(name, prefsInited);
-        } catch (Throwable t) {
-            ModuleLog.w(LAUNCHER_ENTRY_TAG, "stage=module-entry probe failed", t);
-        }
-    }
-
     private void restoreEzXposedRuntime(@NonNull HotReloadExtras extras) {
         processName = EzXposed.getProcessName();
         if (extras.appContext() != null) {
@@ -324,7 +259,6 @@ public class XposedInitEntry extends XposedModule {
         }
         HookDiagnostics.event("module.target","目标进程初始化","INITIALIZING","TARGET_READY","TARGET_READY",target.getPackageName());
         BaseLoad.beginHookInitialization();
-        final boolean retryingPrefs = !prefsInited;
         try {
             // Bootstrap can run before the remote preference service is ready. Target-ready is
             // the last synchronous opportunity before rules consume preferences; the dispatcher
@@ -337,12 +271,6 @@ public class XposedInitEntry extends XposedModule {
             throw new IllegalStateException("Remote preferences remain unavailable at target-ready", t);
         }
         if (!prepareHookLoad(target.getPackageName())) {
-            // Preferences are now known to be initialized. Let the launcher recovery slot decide
-            // internally whether a deferred load or bootstrap-config repair is still pending; this
-            // must not depend on whether bootstrap itself observed `prefsInited`.
-            if (retryingPrefs && processName != null && processName.startsWith(LAUNCHER_PACKAGE)) {
-                NativeHomeHooksOS4.INSTANCE.onPreferencesReadyAfterRetry();
-            }
             attachHookLogLevelObserver(target.isSystemServer());
             if (target.isSystemServer()) {
                 loadSystemEntryHooks(target);

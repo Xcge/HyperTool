@@ -20,49 +20,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission
-        android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS"
-        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission
-        android:name="android.permission.INTERACT_ACROSS_USERS"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_PRIVILEGED"
-        tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="PackageVisibilityPolicy,QueryAllPackagesPermission" />
     <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
     <uses-permission
-        android:name="android.permission.WRITE_SECURE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission
-        android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission
-        android:name="android.permission.MANAGE_USB"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission
-        android:name="android.permission.SET_ANIMATION_SCALE"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission
-        android:name="android.permission.MODIFY_DAY_NIGHT_MODE"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission android:name="miui.permission.READ_LOGS" />
-    <uses-permission android:name="miui.permission.DUMP_CACHED_LOG" />
-    <uses-permission android:name="com.miui.securitycenter.permission.PERM_USE_INFO" />
-    <uses-permission android:name="com.miui.securitycenter.permission.SYSTEM_PERMISSION_DECLARE" />
-    <uses-permission android:name="com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER" />
-    <uses-permission
         android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         tools:node="remove" />
-
-    <uses-permission android:name="hyperceiler.permission.APP_CRASH" />
 
     <permission android:name="hyperceiler.permission.READ_SETTINGS" android:protectionLevel="normal" />
     <permission android:name="hyperceiler.permission.WRITE_SETTINGS" android:protectionLevel="signature" />
@@ -168,7 +134,7 @@
         <activity
             android:name=".home.safemode.ExceptionCrashActivity"
             android:theme="@style/CrashTheme"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity android:name=".diagnostics.HookDiagnosticsActivity"
             android:exported="false" android:label="@string/hook_diagnostics_title"
@@ -222,25 +188,6 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
-
-        <service
-            android:name=".home.safemode.CrashService"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.sevtinge.hyperceiler.crash.Service" />
-            </intent-filter>
-        </service>
-
-        <receiver
-            android:name=".home.safemode.CrashReceiver"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="hyperceiler.permission.APP_CRASH">
-            <intent-filter>
-                <action android:name="hyperceiler.intent.action.APP_CRASH" />
-            </intent-filter>
-        </receiver>
 
         <provider
             android:name="fan.provider.SettingsProvider"

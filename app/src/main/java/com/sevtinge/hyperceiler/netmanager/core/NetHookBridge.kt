@@ -51,6 +51,8 @@ object NetHookBridge {
 
     private const val CMD_TIMEOUT_MS = 5_500L
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var cachedAuthToken: PendingIntent? = null
+    @Volatile private var lastSyncedBfuConfig: SoftApConfigSnapshot? = null
 
     data class SoftApConfigSnapshot(
         val ssid: String = "",
@@ -187,11 +189,21 @@ object NetHookBridge {
         sendCommand(context, CMD_QUERY_SNAPSHOT) { resp ->
             if (resp.snapshot.hookActive && resp.snapshot.softApConfig.ssid.isNotBlank()) {
                 val cfg = resp.snapshot.softApConfig
-                PrefsBridge.putByApp(KEY_BFU_AP_SSID, cfg.ssid)
-                PrefsBridge.putByApp(KEY_BFU_AP_PASSPHRASE, cfg.passphrase)
-                PrefsBridge.putByApp(KEY_BFU_AP_SECURITY_TYPE, cfg.securityType)
-                PrefsBridge.putByApp(KEY_BFU_AP_BAND, cfg.band)
-                PrefsBridge.putByApp(KEY_BFU_AP_HIDDEN, cfg.hiddenSsid)
+                val prev = lastSyncedBfuConfig
+                if (prev == null ||
+                    prev.ssid != cfg.ssid ||
+                    prev.passphrase != cfg.passphrase ||
+                    prev.securityType != cfg.securityType ||
+                    prev.band != cfg.band ||
+                    prev.hiddenSsid != cfg.hiddenSsid
+                ) {
+                    PrefsBridge.putByApp(KEY_BFU_AP_SSID, cfg.ssid)
+                    PrefsBridge.putByApp(KEY_BFU_AP_PASSPHRASE, cfg.passphrase)
+                    PrefsBridge.putByApp(KEY_BFU_AP_SECURITY_TYPE, cfg.securityType)
+                    PrefsBridge.putByApp(KEY_BFU_AP_BAND, cfg.band)
+                    PrefsBridge.putByApp(KEY_BFU_AP_HIDDEN, cfg.hiddenSsid)
+                    lastSyncedBfuConfig = cfg
+                }
             }
             callback(resp.snapshot)
         }
@@ -246,12 +258,12 @@ object NetHookBridge {
         callback: (CommandResponse) -> Unit
     ) {
         val appCtx = context.applicationContext
-        val authToken = PendingIntent.getBroadcast(
+        val authToken = cachedAuthToken ?: PendingIntent.getBroadcast(
             appCtx,
             0,
             Intent("com.xc.hypertool.NET_MGR_AUTH").setPackage(appCtx.packageName),
             PendingIntent.FLAG_IMMUTABLE
-        )
+        ).also { cachedAuthToken = it }
         val intent = Intent(ACTION_NET_MGR_CMD).apply {
             putExtra(EXTRA_CMD, cmd)
             putExtra("auth_token", authToken)

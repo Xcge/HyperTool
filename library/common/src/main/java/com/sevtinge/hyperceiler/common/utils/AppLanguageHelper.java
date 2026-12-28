@@ -30,27 +30,11 @@ public class AppLanguageHelper {
     private static final String TAG = "AppLanguageHelper";
 
     public static final String[] APP_LANGUAGES = {
-        "en", "zh_CN", "zh_TW", "zh_HK", "ja_JP", "pl_PL", "ru_RU", "ar_SA", "es_ES",
-        "pt_BR", "id_ID", "tr_TR", "vi_VN", "it_IT", "de_DE", "uk_UA", "zh_ME"
+        "en", "zh_CN"
     };
     private static final int[] APP_LANGUAGE_LABELS = {
         R.string.settings_app_en,
-        R.string.settings_app_zh_cn,
-        R.string.settings_app_zh_tw,
-        R.string.settings_app_zh_hk,
-        R.string.settings_app_ja_jp,
-        R.string.settings_app_pl_pl,
-        R.string.settings_app_ru_ru,
-        R.string.settings_app_ar_sa,
-        R.string.settings_app_es_es,
-        R.string.settings_app_pt_br,
-        R.string.settings_app_in_id,
-        R.string.settings_app_tr_tr,
-        R.string.settings_app_vi_vn,
-        R.string.settings_app_it_it,
-        R.string.settings_app_de_de,
-        R.string.settings_app_uk_ua,
-        R.string.settings_app_zh_me
+        R.string.settings_app_zh_cn
     };
 
     private static final Map<String, Locale> localeCache = new HashMap<>();

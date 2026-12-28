@@ -109,6 +109,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     private String mLastHomeStateSignature;
     private long mLastBentoRefreshUptimeMs = 0L;
     private volatile Boolean mCachedRootOk = null;
+    private int mLastExtraPaddingMargin = Integer.MIN_VALUE;
 
     private static final long BENTO_REFRESH_THROTTLE_MS = 3_500L;
 
@@ -369,68 +370,62 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     }
 
     public void processSearchHistory(String query) {
-        if (!TextUtils.isEmpty(query)) {
-            ThreadUtils.postOnBackgroundThread(() -> {
-                List<String> searchHistory = mSearchHistorySPUtils.loadDataList("tagSearchHistory");
-                if (!searchHistory.isEmpty()) {
-                    mSearchHistoryLists.clear();
-                    mSearchHistoryLists.addAll(searchHistory);
-                }
-                if (!mSearchHistoryLists.contains(query)) {
-                    if (mSearchHistoryLists.size() >= 15) {
-                        mSearchHistoryLists.remove(0);
-                        mSearchHistoryLists.add(mSearchHistoryLists.size(), query);
-                    } else {
-                        mSearchHistoryLists.add(query);
-                    }
-                } else {
-                    int i = -1;
-                    for (int i2 = 0; i2 < mSearchHistoryLists.size(); i2++) {
-                        if (query.equals(mSearchHistoryLists.get(i2))) {
-                            i = i2;
-                        }
-                    }
-                    mSearchHistoryLists.remove(i);
-                    mSearchHistoryLists.add(mSearchHistoryLists.size(), query);
-                }
-                mSearchHistorySPUtils.saveDataList("tagSearchHistory", mSearchHistoryLists);
-                mMainHandler.post(() -> {
-                    if (isFragmentUiAvailable()) {
-                        initSearchHistoryView();
-                    }
-                });
-            });
+        if (TextUtils.isEmpty(query)) {
+            return;
         }
+        ThreadUtils.postOnBackgroundThread(() -> {
+            List<String> updated = new ArrayList<>(mSearchHistorySPUtils.loadDataList("tagSearchHistory"));
+            updated.remove(query);
+            if (updated.size() >= 15) {
+                updated.remove(0);
+            }
+            updated.add(query);
+            mSearchHistorySPUtils.saveDataList("tagSearchHistory", updated);
+            mMainHandler.post(() -> {
+                if (isFragmentUiAvailable()) {
+                    renderSearchHistoryView(updated);
+                }
+            });
+        });
     }
 
     private void initSearchHistoryView() {
+        ThreadUtils.postOnBackgroundThread(() -> {
+            List<String> loaded = new ArrayList<>(mSearchHistorySPUtils.loadDataList("tagSearchHistory"));
+            mMainHandler.post(() -> {
+                if (isFragmentUiAvailable()) {
+                    renderSearchHistoryView(loaded);
+                }
+            });
+        });
+    }
+
+    private void renderSearchHistoryView(@NonNull List<String> historySnapshot) {
         try {
             Context context = getSafeContext();
             if (context == null || mSearchHistoryFl == null) {
                 return;
             }
+            mSearchHistoryLists = new ArrayList<>(historySnapshot);
             mSearchHistoryFl.removeAllViews();
             LayoutInflater inflater = LayoutInflater.from(context);
-            mSearchHistoryLists = mSearchHistorySPUtils.loadDataList("tagSearchHistory");
-            if (!mSearchHistoryLists.isEmpty()) {
-                for (int size = mSearchHistoryLists.size() - 1; size >= 0; size--) {
-                    TextView textView = (TextView) inflater.inflate(R.layout.search_history_tv, mSearchHistoryFl, false);
-                    String str = mSearchHistoryLists.get(size);
-                    if (textView != null) {
-                        textView.setText(str);
-                        textView.setOnClickListener(view -> {
-                            if (mSearchInput != null) {
-                                mSearchInput.setText(textView.getText());
-                                mSearchInput.setSelection(textView.length());
-                                mSearchListLayout.setVisibility(View.GONE);
-                            }
-                        });
-                        mSearchHistoryFl.addView(textView);
-                    }
+            for (int size = mSearchHistoryLists.size() - 1; size >= 0; size--) {
+                TextView textView = (TextView) inflater.inflate(R.layout.search_history_tv, mSearchHistoryFl, false);
+                String str = mSearchHistoryLists.get(size);
+                if (textView != null) {
+                    textView.setText(str);
+                    textView.setOnClickListener(view -> {
+                        if (mSearchInput != null) {
+                            mSearchInput.setText(textView.getText());
+                            mSearchInput.setSelection(textView.length());
+                            mSearchListLayout.setVisibility(View.GONE);
+                        }
+                    });
+                    mSearchHistoryFl.addView(textView);
                 }
             }
         } catch (Exception e) {
-            AndroidLog.e(TAG, "initSearchHistoryView failed", e);
+            AndroidLog.e(TAG, "renderSearchHistoryView failed", e);
         }
     }
 
@@ -685,9 +680,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
                                     String fbMeta = online > 0
                                         ? (online + " 台 · 已用 " + fbStr)
                                         : ("运行中 · 已用 " + fbStr);
-                                    mHeaderAdapter.updateNetworkBento(fbMeta, true);
-                                    int p = mHeaderAdapter.findBentoPosition();
-                                    if (p >= 0) mProxyAdapter.updateItem(p);
+                                    if (mHeaderAdapter.updateNetworkBento(fbMeta, true)) {
+                                        int p = mHeaderAdapter.findBentoPosition();
+                                        if (p >= 0) mProxyAdapter.updateItem(p);
+                                    }
                                 });
                             }
                             return kotlin.Unit.INSTANCE;
@@ -697,9 +693,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
                     meta = "热点未开启";
                     active = false;
                 }
-                mHeaderAdapter.updateNetworkBento(meta, active);
-                int pos = mHeaderAdapter.findBentoPosition();
-                if (pos >= 0) mProxyAdapter.updateItem(pos);
+                if (mHeaderAdapter.updateNetworkBento(meta, active)) {
+                    int pos = mHeaderAdapter.findBentoPosition();
+                    if (pos >= 0) mProxyAdapter.updateItem(pos);
+                }
             });
             return kotlin.Unit.INSTANCE;
         });
@@ -724,9 +721,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
                     meta = "点击查看状态";
                     active = false;
                 }
-                mHeaderAdapter.updateStepBento(meta, active);
-                int pos = mHeaderAdapter.findBentoPosition();
-                if (pos >= 0) mProxyAdapter.updateItem(pos);
+                if (mHeaderAdapter.updateStepBento(meta, active)) {
+                    int pos = mHeaderAdapter.findBentoPosition();
+                    if (pos >= 0) mProxyAdapter.updateItem(pos);
+                }
             });
             return kotlin.Unit.INSTANCE;
         });
@@ -809,6 +807,10 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
     public void onExtraPaddingChanged(int extraHorizontalPadding) {
         super.onExtraPaddingChanged(extraHorizontalPadding);
         int margin = (int) (extraHorizontalPadding + (ContainerToken.PADDING_BASE_DP * 3 * getResources().getDisplayMetrics().density));
+        if (margin == mLastExtraPaddingMargin) {
+            return;
+        }
+        mLastExtraPaddingMargin = margin;
         setExtraPadding(mListView, margin);
         setExtraPadding(mSearchResultListView, margin);
         if (mAnchorView != null) {
@@ -830,9 +832,7 @@ public class HomePageFragment extends BasePreferenceFragment implements OnComple
         if (itemDecoration instanceof CardItemDecoration cardItemDecoration) {
             cardItemDecoration.setCardMarginStart(margin);
             cardItemDecoration.setCardMarginEnd(margin);
-            if (recyclerView.getAdapter() != null) {
-                recyclerView.getAdapter().notifyDataSetChanged();
-            }
+            recyclerView.invalidateItemDecorations();
         }
     }
 
